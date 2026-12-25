@@ -206,6 +206,8 @@ rdpower <- function(data = NULL,
     else if (length(variance)==2){
       Vl.rb <- variance[1]
       Vr.rb <- variance[2]
+      Vl.cl <- Vl.rb
+      Vr.cl <- Vr.rb
     }
     else {stop('variance incorrectly specified')}
   }
