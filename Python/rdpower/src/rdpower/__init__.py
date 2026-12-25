@@ -5,4 +5,4 @@ from rdpower.rdpower import rdpower
 from rdpower.rdsampsi import rdsampsi
 from rdpower.rdmde import rdmde
 
-__version__ = "2.0.0"
+__version__ = "2.0.1"

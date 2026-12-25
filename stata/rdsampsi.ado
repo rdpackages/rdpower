@@ -2,7 +2,7 @@
 * RDSAMPSI: sample size calculation for Regression Discontinuity Designs
 * Authors: Matias D. Cattaneo, Rocio Titiunik, Gonzalo Vazquez-Bare
 ********************************************************************************
-*!version 3.0 15-May-2026
+*!version 3.0.1 25-Dec-2026
 
 version 16.0
 
@@ -34,7 +34,11 @@ program define rdsampsi, rclass
 	****************************************************************************
 	** Options, default values and error checking
 	
-	marksample touse, novarlist
+    if !(0 < `alpha' & `alpha' < `beta' & `beta' < 1) {
+        di as error "require 0 < alpha < beta < 1"
+        exit 198
+    }
+    marksample touse, novarlist
 
 
 	local nodata = 0

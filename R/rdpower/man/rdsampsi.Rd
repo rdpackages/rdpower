@@ -54,7 +54,7 @@ rdsampsi(
 
 \item{alpha}{specifies the significance level for the power function. Default is 0.05.}
 
-\item{beta}{specifies the desired power. Default is 0.8.}
+\item{beta}{specifies the desired power, strictly between \code{alpha} and one. Default is 0.8. A zero effect or an effect canceled by bias gives a missing sample size for that method.}
 
 \item{samph}{sets the bandwidths at each side of the cutoff for power calculation. The first number is the bandwidth to the left of the cutoff and the second number is the bandwidth to the right.  Default values are the bandwidths used by \code{rdrobust}.}
 
@@ -62,7 +62,7 @@ rdsampsi(
 
 \item{bias}{set bias to the left and right of the cutoff. If not specified, the biases are estimated using \code{rdrobust}.}
 
-\item{variance}{set variance to the left and right of the cutoff. If not specified, the variances are estimated using \code{rdrobust}.}
+\item{variance}{sets the left and right variance constants for both methods. By default, \code{rdrobust} estimates separate robust bias-corrected and conventional variances.}
 
 \item{nratio}{specifies the proportion of treated units in the window. Default is the ratio of the standard deviation of the treated to the sum of the standard deviations for treated and controls.}
 

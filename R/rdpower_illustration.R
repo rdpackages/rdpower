@@ -1,7 +1,7 @@
 ###################################################################
 # rdpower: power calculations for RD designs
 # Illustration file
-# !version 3.0 15-May-2026
+# !version 3.0.1 25-Dec-2026
 # Authors: Matias D. Cattaneo, Rocio Titiunik, Gonzalo Vazquez-Bare
 ###################################################################
 ## NOTE: if you are using rdrobust version 2020 or newer, the option

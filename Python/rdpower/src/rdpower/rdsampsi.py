@@ -56,12 +56,12 @@ def rdsampsi(data=None,
         cutoff: the RD cutoff (default is 0).
         tau: specifies the treatment effect under the alternative at which the power function is evaluated. The default is half the standard deviation of the outcome for the untreated group.
         alpha: specifies the significance level for the power function. Default is 0.05.
-        beta: specifies the desired power. Default is 0.8.
+        beta: specifies the desired power, strictly between alpha and one. Default is 0.8. A zero effect or an effect canceled by bias gives a missing sample size for that method.
         nsamples: sets the total sample size to the left, sample size to the left inside the bandwidth, total sample size to the right, and sample size to the right of the cutoff inside the bandwidth to calculate the variance when the running variable is not specified. When not specified, the values are calculated using the running variable.
         samph: sets the bandwidths at each side of the cutoff for power calculation. The first number is the bandwidth to the left of the cutoff, and the second number is the bandwidth to the right. Default values are the bandwidths used by rdrobust.
         all: displays the power using the conventional variance estimator, in addition to the robust bias-corrected one.
         bias: set bias to the left and right of the cutoff. If not specified, the biases are estimated using rdrobust.
-        variance: set variance to the left and right of the cutoff. If not specified, the variances are estimated using rdrobust.
+        variance: set variance to the left and right of the cutoff. Both methods use the supplied pair. Otherwise, rdrobust estimates separate robust bias-corrected and conventional variances.
         nratio: specifies the proportion of treated units in the window. Default is the ratio of the standard deviation of the treated to the sum of the standard deviations for treated and controls.
         init_cond: sets the initial condition for the Newton-Raphson algorithm that finds the sample size. Default is the number of observations in the sample with non-missing values of the outcome and running variable.
         plot: plots the power function using the conventional and robust bias-corrected standard errors from rdrobust.
@@ -125,6 +125,9 @@ def rdsampsi(data=None,
     #################################################################
     # Options, default values, and error checking
     #################################################################
+
+    if not 0 < alpha < beta < 1:
+        raise ValueError("Require 0 < alpha < beta < 1")
 
     if data is not None:
         Y, R = as_y_r(data)
@@ -202,7 +205,8 @@ def rdsampsi(data=None,
     #################################################################
 
     if data is not None:
-        if bias is None or variance is None:
+        fit = bias is None or variance is None
+        if fit:
             aux = rdrobust(Y_rd, R_rd, c=cutoff, all=True, covs=covs, covs_drop=covs_drop, deriv=deriv, p=p, q=q, h=h, b=b,
                                     rho=rho, kernel=kernel, bwselect=bwselect, vce=vce, cluster=cluster_rd,
                                     nnmatch=nnmatch, scalepar=scalepar, scaleregul=scaleregul, sharpbw=sharpbw,
@@ -327,7 +331,7 @@ def rdsampsi(data=None,
         nplus_disp = np.sum((R >= cutoff) & (~np.isnan(Y)) & (~np.isnan(R)))
         nminus_disp = np.sum((R < cutoff) & (~np.isnan(Y)) & (~np.isnan(R)))
 
-        if h is None:
+        if h is None or not fit:
             hl = hnew_l
             hr = hnew_r
         else:
@@ -347,7 +351,7 @@ def rdsampsi(data=None,
         
         N_disp = np.sum(~np.isnan(Y) & ~np.isnan(R))
 
-        if bias is None or variance is None:
+        if fit:
             bwselect = aux.bwselect
             kernel_type = aux.kernel
             vce_type = aux.vce

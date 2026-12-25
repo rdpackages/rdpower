@@ -2,7 +2,7 @@
 * RDMDE: minimum detectable effect calculation for Regression Discontinuity Designs
 * Authors: Matias D. Cattaneo, Rocio Titiunik, Gonzalo Vazquez-Bare
 ********************************************************************************
-*!version 3.0 15-May-2026
+*!version 3.0.1 25-Dec-2026
 
 version 16.0
 
@@ -33,7 +33,11 @@ program define rdmde, rclass
 	****************************************************************************
 	** Options, default values and error checking
 	
-	marksample touse, novarlist
+    if !(0 < `alpha' & `alpha' < `beta' & `beta' < 1) {
+        di as error "require 0 < alpha < beta < 1"
+        exit 198
+    }
+    marksample touse, novarlist
 
 	if "`anything'" != ""{
 		local w: word count `anything'
@@ -178,6 +182,8 @@ program define rdmde, rclass
 		if `w'==2{
 			local Vl_rb = `1'
 			local Vr_rb = `2'
+            local Vl_cl = `Vl_rb'
+            local Vr_cl = `Vr_rb'
 		}
 		if `w'>=3{
 			di as error "variance incorrectly specified"
@@ -235,11 +241,6 @@ program define rdmde, rclass
 		local fuzzy_opt "fuzzy(`fuzzy')"
 	}
 	
-	if "`variance'" != "" & "`samph'" == ""{
-		di as error "need to set samph when variance is specified"
-		exit 198
-	}
-	
 	if "`nratio'" != ""{
 		local nratio_cl = `nratio'
 		if `nratio'>=1 | `nratio'<=0{
@@ -294,7 +295,8 @@ program define rdmde, rclass
 	
 	if `nodata' == 0 {
 
-		if "`bias'" == "" | "`variance'" == ""{
+		local fit = ("`bias'" == "" | "`variance'" == "" | "`samph'" == "")
+        if `fit' {
 			qui rdrobust `y' `x' if `touse', c(`c') all `covs_opt' deriv(`deriv') 	 ///
 				p(`p') q(`q') `h_opt' `b_opt' rho(`rho') ///
 				`kernel_opt' `bwselect_opt' `vce_opt' 	 ///
@@ -433,11 +435,13 @@ program define rdmde, rclass
 	di as text "Calculating MDE..."
 	mata: rdpower_powerNR_mde(`ntilde',`tau0',`stilde',`z',`beta')
 	local mde = mde_rdpower
+	local iter = iter_rdpower
 	
 	local count = 1
 	foreach r of numlist -0.125 -0.0625 0.0625 0.125{
 		local b_aux = `beta'*(1+`r')
-		if `b_aux'<1{
+		local mde_`count' = .
+		if `b_aux'>`alpha' & `b_aux'<1{
 			mata: rdpower_powerNR_mde(`ntilde',`tau0',`stilde',`z',`b_aux')
 			local mde_`count' = mde_rdpower
 		}
@@ -446,13 +450,15 @@ program define rdmde, rclass
 
 	if "`all'"!=""{
 		local count = 1
-		mata: rdpower_powerNR_mde(`ntilde',`tau0'+`bias',`stilde_conv',`z',`beta')
-		local mde_cl = mde_rdpower
+		mata: rdpower_powerNR_mde(`ntilde',`tau0',`stilde_conv',`z',`beta')
+		* Convert the positive shift tau + bias back to the effect scale.
+		local mde_cl = max(0,mde_rdpower-`bias')
 		foreach r of numlist -0.125 -0.0625 0.0625 0.125{
 			local b_aux = `beta'*(1+`r')
-			if `b_aux'<1{
-				mata: rdpower_powerNR_mde(`ntilde',`tau0'+`bias',`stilde_conv',`z',`b_aux')
-				local mde_cl_`count' = mde_rdpower
+			local mde_cl_`count' = .
+			if `b_aux'>`alpha' & `b_aux'<1{
+				mata: rdpower_powerNR_mde(`ntilde',`tau0',`stilde_conv',`z',`b_aux')
+				local mde_cl_`count' = max(0,mde_rdpower-`bias')
 			}
 			local ++count
 		}
@@ -507,7 +513,7 @@ program define rdmde, rclass
 		qui count if `x'!=. & `y'!=. `ifcond1' `in'
 		local N_disp = r(N)
 
-		if "`bias_cond'" != "" & "`variance'" != ""{
+		if !`fit' {
 			local bwselect = .
 			local kernel_type = .
 			local vce_type = .	
@@ -584,7 +590,7 @@ program define rdmde, rclass
 		
 		di as text "{hline 22}{c TT}{hline 56}"
 		di as text "MDE for power = " _col(22) " {c |}"	 				   _col(30) as text "beta = "  			        _col(41) "beta = " 		           _col(52) "beta = " 	   _col(63) "beta = " 		                 _col(74) "beta = "
-		di 							  _col(22) " {c |}"	 				   _col(29) as result %7.3f  `beta'*(1-0.125)	_col(40) %7.3f `beta'*(1-0.0625)   _col(51) %7.3f `beta'   _col(62) %7.3f min(`beta'*(1+0.0625),1)   _col(73) %7.3f min(`beta'*(1+0.125),1)
+		di 							  _col(22) " {c |}"	 				   _col(29) as result %7.3f  `beta'*(1-0.125)	_col(40) %7.3f `beta'*(1-0.0625)   _col(51) %7.3f `beta'   _col(62) %7.3f `beta'*(1+0.0625)   _col(73) %7.3f `beta'*(1+0.125)
 
 		di as text "{hline 22}{c +}{hline 56}"
 		di as text "{ralign 21:Robust bias-corrected}"	_col(22) " {c |} " _col(31) as result  %5.3f `mde_1'            _col(42) %5.3f `mde_2'             _col(53) %5.3f `mde'    _col(64) %5.3f `mde_3'  _col(75) %5.3f `mde_4'
@@ -601,7 +607,11 @@ program define rdmde, rclass
 	** Return values
 
 	return scalar init_cond = `tau0'
-	return scalar no_iter = iter_rdpower
+	return scalar no_iter = `iter'
+    if "`all'" != "" {
+        return scalar mde_conv = `mde_cl'
+        return scalar se_conv = `stilde_conv'
+    }
 	return scalar bias_r = `bias_r'
 	return scalar bias_l = `bias_l'
 	return scalar Vr_rb = `Vr_rb'

@@ -24,6 +24,14 @@ Calonico, S., M. D. Cattaneo, and R. Titiunik. (2015).\href{https://rdpackages.g
 
 Cattaneo, M. D., R. Titiunik and G. Vazquez-Bare. (2019). \href{https://rdpackages.github.io/references/Cattaneo-Titiunik-VazquezBare_2019_Stata.pdf}{Power Calculations for Regression Discontinuity Designs}. \emph{Stata Journal}, 19(1): 210-245.
 }
+\seealso{
+Useful links:
+\itemize{
+  \item \url{https://github.com/rdpackages/rdpower}
+  \item Report bugs at \url{https://github.com/rdpackages/rdpower/issues}
+}
+
+}
 \author{
 Matias D. Cattaneo, Princeton University. \email{matias.d.cattaneo@gmail.com}
 

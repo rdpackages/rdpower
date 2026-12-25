@@ -2,7 +2,7 @@
 * RDPOW: power calculation for Regression Discontinuity Designs
 * Authors: Matias D. Cattaneo, Rocio Titiunik, Gonzalo Vazquez-Bare
 ********************************************************************************
-*!version 3.0 15-May-2026
+*!version 3.0.1 25-Dec-2026
 
 capture program drop rdpower
 program define rdpower, rclass
