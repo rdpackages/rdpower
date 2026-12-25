@@ -197,10 +197,8 @@ rdsampsi <- function(data = NULL,
       vr <- variance[2]
     }
     else {stop('variance incorrectly specified')}
-    if (is.null(data)){
-      vl.cl <- vl
-      vr.cl <- vr
-    }
+    vl.cl <- vl
+    vr.cl <- vr
   }
 
   if (!is.null(variance) & is.null(samph)){stop('need to set samph when variance is specified')}
@@ -259,11 +257,6 @@ rdsampsi <- function(data = NULL,
     if (is.null(samph)){
       hnew.l <- h.l
       hnew.r <- h.r
-    }
-
-    if (is.null(vl.cl) | is.null(vr.cl)){
-      vl.cl <- vl
-      vr.cl <- vr
     }
   }
 
