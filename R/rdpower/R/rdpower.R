@@ -1,6 +1,6 @@
 ###################################################################
 # rdpower: power calculations for RD designs
-# !version 3.0 15-May-2026
+# !version 3.0.1 25-Dec-2026
 # Authors: Matias D. Cattaneo, Rocio Titiunik, Gonzalo Vazquez-Bare
 ###################################################################
 
@@ -29,7 +29,7 @@
 #' @param sampsi sets the sample size at each side of the cutoff for power calculation. The first number is the sample size to the left of the cutoff and the second number is the sample size to the right. Default values are the sample sizes inside the chosen bandwidth.
 #' @param samph sets the bandwidths at each side of the cutoff for power calculation. The first number is the bandwidth to the left of the cutoff and the second number is the bandwidth to the right.  Default values are the bandwidths used by \code{rdrobust}.
 #' @param bias set bias to the left and right of the cutoff. If not specified, the biases are estimated using \code{rdrobust}.
-#' @param variance set variance to the left and right of the cutoff. If not specified, the variances are estimated using \code{rdrobust}.
+#' @param variance sets the left and right variance constants for both methods. By default, \code{rdrobust} estimates separate robust bias-corrected and conventional variances.
 #' @param plot plots the power function using the conventional and robust bias corrected standard errors from \code{rdrobust}.
 #' @param graph.range range of the plot.
 #' @param covs option for \code{rdrobust()}: specifies additional covariates to be used for estimation and inference.
@@ -222,7 +222,8 @@ rdpower <- function(data = NULL,
 
   if (!is.null(data)){
 
-    if (is.null(bias) | is.null(variance)){
+    fit <- is.null(bias) || is.null(variance) || is.null(samph)
+    if (fit){
       aux <- rdrobust::rdrobust(Y.rd,R.rd,c=cutoff,covs=covs,covs_drop=covs_drop,ginv.tol=ginv.tol,
                      deriv=deriv,p=p,q=q,h=h,b=b,rho=rho,cluster=cluster.rd,
                      kernel=kernel,bwselect=bwselect,vce=vce,nnmatch=nnmatch,scalepar=scalepar,scaleregul=scaleregul,
@@ -336,7 +337,7 @@ rdpower <- function(data = NULL,
     nplus.disp <- sum(R>=cutoff & !is.na(Y) & !is.na(R))
     nminus.disp <- sum(R<cutoff & !is.na(Y) & !is.na(R))
 
-    if (is.null(h)){
+    if (is.null(h) || !fit){
       hl <- hnew.l
       hr <- hnew.r
     } else{
@@ -358,7 +359,7 @@ rdpower <- function(data = NULL,
 
     N.disp <- sum(!is.na(Y) & !is.na(R))
 
-    if (!is.null(bias) & !is.null(variance)){
+    if (!fit){
       bwselect <- NA
       kernel_type <- NA
       vce_type <- NA
@@ -466,7 +467,7 @@ rdpower <- function(data = NULL,
                           ntilde.r = ntilde.r,
                           power.rbc.list = power.rbc.list,
                           power.conv.list = power.conv.list,
-                          size.dist = power.conv.list[4] - alpha)
+                          size.dist = power.conv.list[1] - alpha)
   output$call <- match.call()
   class(output) <- "rdpower"
 

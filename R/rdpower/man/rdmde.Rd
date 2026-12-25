@@ -49,7 +49,7 @@ rdmde(
 
 \item{alpha}{specifies the significance level for the power function. Default is 0.05.}
 
-\item{beta}{specifies the desired power. Default is 0.8.}
+\item{beta}{specifies the desired power, strictly between \code{alpha} and one. Default is 0.8.}
 
 \item{nsamples}{sets the total sample size to the left, sample size to the left inside the bandwidth, total sample size to the right and sample size to the right of the cutoff inside the bandwidth to calculate the variance when the running variable is not specified. When not specified, the values are calculated using the running variable.}
 
@@ -59,7 +59,7 @@ rdmde(
 
 \item{bias}{set bias to the left and right of the cutoff. If not specified, the biases are estimated using \code{rdrobust}.}
 
-\item{variance}{set variance to the left and right of the cutoff. If not specified, the variances are estimated using \code{rdrobust}.}
+\item{variance}{sets the left and right variance constants for both methods. By default, \code{rdrobust} estimates separate robust bias-corrected and conventional variances.}
 
 \item{init.cond}{sets the initial condition for the Newton-Raphson algorithm that finds the MDE.  Default is 0.2 times the standard deviation of the outcome below the cutoff.}
 
@@ -127,7 +127,7 @@ rdmde(
 \item{Vl.rb}{Robust bias corrected variance to the left of the cutoff}
 \item{N.r}{Total sample size to the right of the cutoff}
 \item{N.l}{Total sample size to the left of the cutoff}
-\item{mde.conv}{MDE using conventional inference}
+\item{mde.conv}{Nonnegative effect threshold on the increasing branch of the conventional power curve, accounting for bias. The table shows missing values for targets outside the open interval from alpha to one.}
 \item{se.conv}{conventional standard error}
 }
 \description{

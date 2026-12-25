@@ -56,7 +56,7 @@ def rdmde(data=None,
         alpha: float, optional (default=0.05)
             The significance level for the power function.
         beta: float, optional (default=0.8)
-            The desired power.
+            The desired power, strictly between alpha and one.
         nsamples: tuple, optional
             Sets the total sample size to the left, sample size to the left inside the bandwidth, total sample size to the right, 
             and sample size to the right of the cutoff inside the bandwidth to calculate the variance when the running variable is not specified.
@@ -68,11 +68,11 @@ def rdmde(data=None,
             Sets the bandwidths at each side of the cutoff for power calculation. The first number is the bandwidth to the left of the cutoff,
             and the second number is the bandwidth to the right. Default values are the bandwidths used by rdrobust.
         all: bool, optional (default=False)
-            Displays the power using the conventional variance estimator, in addition to the robust bias-corrected one.
+            Also displays the conventional MDE.
         bias: tuple, optional
             Sets bias to the left and right of the cutoff. If not specified, the biases are estimated using rdrobust.
         variance: tuple, optional
-            Sets variance to the left and right of the cutoff. If not specified, the variances are estimated using rdrobust.
+            Sets variance to the left and right of the cutoff. Both methods use the supplied pair. Otherwise, rdrobust estimates separate robust bias-corrected and conventional variances.
         init_cond: float, optional
             Sets the initial condition for the Newton-Raphson algorithm that finds the MDE. Default is 0.2 times the standard deviation of the outcome below the cutoff.
         covs: numpy array or pandas DataFrame, optional
@@ -152,7 +152,7 @@ def rdmde(data=None,
         N_l: int
             Total sample size to the left of the cutoff.
         mde_conv: float
-            MDE using conventional inference.
+            Nonnegative effect threshold on the increasing branch of the conventional power curve, accounting for bias. Table entries outside the valid power range are NaN.
         se_conv: float
             Conventional standard error.
 
@@ -170,6 +170,9 @@ def rdmde(data=None,
     # Options, default values, and error checking
     #################################################################
     
+    if not 0 < alpha < beta < 1:
+        raise ValueError("Require 0 < alpha < beta < 1")
+
     if data is not None:
         Y, R = as_y_r(data)
         Y_rd, R_rd, cluster_rd = Y, R, cluster
@@ -235,6 +238,7 @@ def rdmde(data=None,
             raise ValueError('Need to specify both Vl and Vr')
         elif variance.size == 2:
             Vl_rb, Vr_rb = variance
+            Vl_cl, Vr_cl = variance
         else:
             raise ValueError('variance incorrectly specified')
     
@@ -247,7 +251,8 @@ def rdmde(data=None,
     #################################################################
     
     if data is not None:
-        if bias is None or variance is None:
+        fit = bias is None or variance is None or samph is None
+        if fit:
             aux = rdrobust(Y_rd, R_rd, c=cutoff, all=True, covs=covs, covs_drop=covs_drop, deriv=deriv, p=p, q=q, h=h, b=b,
                            rho=rho, cluster=cluster_rd, kernel=kernel, bwselect=bwselect, vce=vce, nnmatch=nnmatch,
                            scalepar=scalepar, scaleregul=scaleregul, sharpbw=sharpbw, fuzzy=fuzzy, level=level,
@@ -339,37 +344,20 @@ def rdmde(data=None,
     print('Calculating MDE...', end="")
 
     z = norm.ppf(1 - alpha / 2)
-    mde_aux = rdpower_powerNR_mde(ntilde, tau0, se_rbc, z, beta)
-    mde = mde_aux['mde']
+    # The conventional power function depends on tau + bias. Transform
+    # the positive root back to the treatment-effect scale.
+    def effect(target, scale, adjustment=0):
+        if not alpha < target < 1:
+            return np.nan
+        shift = rdpower_powerNR_mde(ntilde, tau0, scale, z, target)['mde']
+        return max(0.0, shift - adjustment)
 
-    beta_list = np.zeros(4)
-    mde_rbc_list = np.zeros(4)
-
-    count = 0
-    for r in [-0.125, -0.0625, 0.0625, 0.125]:
-        baux = beta * (1 + r)
-        beta_list[count] = baux
-
-        if baux < 1:
-            rdpow_aux = rdpower_powerNR_mde(ntilde, tau0, se_rbc, z, baux)
-            mde_rbc_list[count] = rdpow_aux['mde']
-
-        count += 1
-
+    mde = effect(beta, se_rbc)
+    beta_list = beta * np.array([0.875, 0.9375, 1.0625, 1.125])
+    mde_rbc_list = [effect(target, se_rbc) for target in beta_list]
     if all:
-        mde_conv_aux = rdpower_powerNR_mde(ntilde, tau0 + bias, se_conv, z, beta)
-        mde_conv = mde_conv_aux['mde']
-
-        mde_conv_list = np.zeros(4)
-        count = 0
-        for r in [-0.125, -0.0625, 0.0625, 0.125]:
-            baux = beta * (1 + r)
-
-            if baux < 1:
-                rdpow_conv_aux = rdpower_powerNR_mde(ntilde, tau0 + bias, se_conv, z, baux)
-                mde_conv_list[count] = rdpow_conv_aux['mde']
-
-            count += 1
+        mde_conv = effect(beta, se_conv, bias)
+        mde_conv_list = [effect(target, se_conv, bias) for target in beta_list]
 
     print('MDE obtained')
 
@@ -384,7 +372,7 @@ def rdmde(data=None,
         nplus_disp = np.sum((R >= cutoff) & (~np.isnan(Y)) & (~np.isnan(R)))
         nminus_disp = np.sum((R < cutoff) & (~np.isnan(Y)) & (~np.isnan(R)))
 
-        if h is None:
+        if h is None or not fit:
             hl = hnew_l
             hr = hnew_r
         else:
@@ -404,7 +392,7 @@ def rdmde(data=None,
 
         N_disp = np.sum(~np.isnan(Y) & ~np.isnan(R))
 
-        if bias is not None and variance is not None:
+        if not fit:
             bwselect = np.nan
             kernel_type = np.nan
             vce_type = np.nan

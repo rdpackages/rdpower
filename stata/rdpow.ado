@@ -2,7 +2,7 @@
 * RDPOW: power calculation for Regression Discontinuity Designs
 * Authors: Matias D. Cattaneo, Rocio Titiunik, Gonzalo Vazquez-Bare
 ********************************************************************************
-*!version 3.0 15-May-2026
+*!version 3.0.1 25-Dec-2026
 
 version 16.0
 
@@ -168,6 +168,8 @@ program define rdpow, rclass
 		if `w'==2{
 			local Vl_rb = `1'
 			local Vr_rb = `2'
+            local Vl_cl = `Vl_rb'
+            local Vr_cl = `Vr_rb'
 		}
 		if `w'>=3{
 			di as error "variance incorrectly specified"
@@ -225,21 +227,6 @@ program define rdpow, rclass
 		local fuzzy_opt "fuzzy(`fuzzy')"
 	}
 	
-	if "`bias'"!="" & "`variance'"!="" & "`samph'"==""{
-		di as error "need to specify bandwidth in samph()"
-		exit 198
-	}
-	
-	if "`bias'"!="" & "`variance'"!="" & "`sampsi'"==""{
-		di as error "need to specify sample sizes in sampsi()"
-		exit 198
-	}
-	
-	if "`bias'"!="" & "`variance'"!="" & "`all'" != ""{
-		di as error "cannot set both bias and variance when all is specified"
-		exit 198
-	}
-	
 	if "`covs_drop'" != ""{
 		local covs_drop_opt "covs_drop(`covs_drop')"
 	}
@@ -286,7 +273,8 @@ program define rdpow, rclass
 
 	if `nodata' == 0 {
 	
-		if "`bias'" == "" | "`variance'" == ""{
+		local fit = ("`bias'" == "" | "`variance'" == "" | "`samph'" == "")
+        if `fit' {
 			 qui rdrobust `y' `x' if `touse', c(`c') all `covs_opt' deriv(`deriv') 	 ///
 												 p(`p') q(`q') `h_opt' `b_opt' rho(`rho') ///
 												 `kernel_opt' `bwselect_opt' `vce_opt' 	 ///
@@ -489,7 +477,7 @@ program define rdpow, rclass
 		qui count if `x'!=. & `y'!=. `ifcond1' `in'
 		local N_disp = r(N)
 
-		if "`bias_cond'" != "" & "`variance'" != ""{
+		if !`fit' {
 			local bwselect = .
 			local kernel_type = .
 			local vce_type = .	

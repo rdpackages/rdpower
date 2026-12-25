@@ -60,7 +60,7 @@ rdpower(
 
 \item{bias}{set bias to the left and right of the cutoff. If not specified, the biases are estimated using \code{rdrobust}.}
 
-\item{variance}{set variance to the left and right of the cutoff. If not specified, the variances are estimated using \code{rdrobust}.}
+\item{variance}{sets the left and right variance constants for both methods. By default, \code{rdrobust} estimates separate robust bias-corrected and conventional variances.}
 
 \item{plot}{plots the power function using the conventional and robust bias corrected standard errors from \code{rdrobust}.}
 

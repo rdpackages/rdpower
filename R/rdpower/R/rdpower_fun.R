@@ -1,6 +1,6 @@
 ###################################################################
 # Auxiliary functions for rdpower
-# !version 3.0 15-May-2026
+# !version 3.0.1 25-Dec-2026
 # Authors: Matias D. Cattaneo, Rocio Titiunik, Gonzalo Vazquez-Bare
 ###################################################################
 
@@ -45,83 +45,65 @@ rdpower.powerfun.dot.tau <- function(n,tau,stilde,z){
 # Newton-Raphson for sample size calculation
 #################################################################
 
-rdpower.powerNR <- function(x0,tau,stilde,z,beta){
+rdpower.powerNR <- function(x0, tau, stilde, z, beta) {
+  if (!is.finite(x0) || x0 <= 0 || !is.finite(stilde) || stilde <= 0 ||
+      !is.finite(tau) || !is.finite(z)) stop("invalid sample size calculation inputs")
+  if (tau == 0) return(list(m = NA_real_, iter = 0L, powercheck = NA_real_))
 
-  tol <- 1
-  iter <- 0
-
-  while (tol>.Machine$double.eps){
-    iter <- iter + 1
+  # Retain the usual Newton steps, but bound the search for a usable slope.
+  iter <- 0L
+  while (iter < 100) {
+    iter <- iter + 1L
+    slope <- rdpower.powerfun.dot(x0, tau, stilde, z)
+    power <- rdpower.powerfun(x0, tau, stilde, z)
+    if (slope < 1e-5) {
+      x0 <- x0 * (if (power <= beta) 1.2 else 0.8)
+      next
+    }
+    x1 <- x0 - (power - beta) / slope
     k <- 1
-    # Check if derivative at x0 is too small
-    dot0 <- rdpower.powerfun.dot(x0,tau,stilde,z)
-    power0 <- rdpower.powerfun(x0,tau,stilde,z)
-    while (dot0<.00001){
-      x0 <- 1.2*x0*(power0<=beta) + .8*x0*(power0>beta)
-      iter <- iter + 1
-      dot0 <- rdpower.powerfun.dot(x0,tau,stilde,z)
-      power0 <- rdpower.powerfun(x0,tau,stilde,z)
+    while (x1 < 2 && iter < 100) {
+      x1 <- x0 - k * (power - beta) / slope
+      k <- k / 2
+      iter <- iter + 1L
     }
-
-    x1 <- x0 - (power0-beta)/dot0
-
-    # Check if x1 is negative or too small
-    while (x1<2){
-      x1 <- x0 - k*(power0-beta)/dot0
-      k <- k/2
-      iter <- iter + 1
+    if (x1 < 2) break
+    check <- rdpower.powerfun(x1, tau, stilde, z)
+    if (abs(check - beta) <= .Machine$double.eps) {
+      return(list(m = ceiling(x1), iter = iter, powercheck = check))
     }
-
-    tol <- abs(rdpower.powerfun(x1,tau,stilde,z)-beta)
     x0 <- x1
-
   }
 
-  b <- rdpower.powerfun(x1,tau,stilde,z)
-  m <- ceiling(x1)
-
-  output <- list(m = m,
-                iter = iter,
-                powercheck = b)
-
-  return(output)
+  # Small effects can make every sample-size derivative nearly zero.
+  # Invert the same power function in standardized effect units instead.
+  root <- rdpower.powerNR.mde(1, z, 1, z, beta)
+  m <- max(2, ceiling((root$mde * stilde / tau)^2))
+  list(m = m, iter = iter + root$iter, powercheck = root$powercheck)
 }
 
-#################################################################
-# Newton-Raphson for MDE calculation
-#################################################################
+rdpower.powerNR.mde <- function(n, tau0, stilde, z, beta) {
+  if (!is.finite(n) || n <= 0 || !is.finite(stilde) || stilde <= 0 ||
+      !is.finite(z) || !is.finite(tau0)) stop("invalid MDE calculation inputs")
 
-rdpower.powerNR.mde <- function(n,tau0,stilde,z,beta){
-
-  tol <- 1
-  iter <- 0
-
-  while (tol>.Machine$double.eps){
-    iter <- iter + 1
-
-    # Check if derivative at x0 is too small
-    dot0 <- rdpower.powerfun.dot.tau(n,tau0,stilde,z)
-    power0 <- rdpower.powerfun(n,tau0,stilde,z)
-    while (dot0<.00001){
-      tau0 <- 1.5*tau0*(power0<=beta) + .5*tau0*(power0>beta)
-      iter <- iter + 1
-      dot0 <- rdpower.powerfun.dot.tau(n,tau0,stilde,z)
-      power0 <- rdpower.powerfun(n,tau0,stilde,z)
+  # Power is increasing on the positive half-line. At the upper endpoint
+  # the standardized shift exceeds the critical value by ten standard errors.
+  lo <- 0
+  hi <- (z + 10) * stilde / sqrt(n)
+  if (tau0 <= lo || tau0 >= hi) tau0 <- (lo + hi) / 2
+  for (iter in seq_len(100)) {
+    power <- rdpower.powerfun(n, tau0, stilde, z)
+    if (abs(power - beta) <= .Machine$double.eps) {
+      return(list(mde = tau0, iter = iter, powercheck = power))
     }
-
-    tau1 <- tau0 - (power0-beta)/dot0
-
-
-    tol <- abs(rdpower.powerfun(n,tau1,stilde,z)-beta)
-    tau0 <- tau1
-
+    if (power < beta) lo <- tau0 else hi <- tau0
+    slope <- rdpower.powerfun.dot.tau(n, tau0, stilde, z)
+    candidate <- if (slope > 0) tau0 - (power - beta) / slope else lo
+    if (candidate <= lo || candidate >= hi) candidate <- (lo + hi) / 2
+    if (candidate == tau0) break
+    tau0 <- candidate
   }
-
-  b <- rdpower.powerfun(n,tau1,stilde,z)
-
-  output <- list(mde = tau1,
-                iter = iter,
-                powercheck = b)
-
-  return(output)
+  power <- rdpower.powerfun(n, tau0, stilde, z)
+  if (abs(power - beta) > 1e-12) stop("MDE calculation failed to converge")
+  list(mde = tau0, iter = iter, powercheck = power)
 }

@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 3.0 15-May-2026}{...}
+{* *! version 3.0.1 25-Dec-2026}{...}
 {viewerjumpto "Syntax" "rdpow##syntax"}{...}
 {viewerjumpto "Description" "rdpow##description"}{...}
 {viewerjumpto "Options" "rdpow##options"}{...}
@@ -121,7 +121,7 @@ Default range is 0.2*range.{p_end}
 
 {p 4 8}{cmd:bias(}{it:# #}{cmd:)} allows the user to set bias to the left and right of the cutoff. If not specified, the biases are estimated using {cmd:rdrobust}.{p_end}
 
-{p 4 8}{cmd:{opt var:iance}(}{it:# #}{cmd:)} allows the user to set variance to the left and right of the cutoff. If not specified, the variances are estimated using {cmd:rdrobust}.{p_end}
+{p 4 8}{cmd:{opt var:iance}(}{it:# #}{cmd:)} allows the user to set variance to the left and right of the cutoff. Both methods use the supplied pair. Otherwise, {cmd:rdrobust} estimates separate conventional and robust bias-corrected variances.{p_end}
 
 {dlgtab:rdrobust options}
 

@@ -1,6 +1,6 @@
 ###################################################################
 # rdsampsi: sample size calculations for RD designs
-# !version 3.0 15-May-2026
+# !version 3.0.1 25-Dec-2026
 # Authors: Matias D. Cattaneo, Rocio Titiunik, Gonzalo Vazquez-Bare
 ###################################################################
 
@@ -25,11 +25,11 @@
 #' @param cutoff the RD cutoff (default is 0).
 #' @param tau specifies the treatment effect under the alternative at which the power function is evaluated. The default is half the standard deviation of the outcome for the untreated group.
 #' @param alpha specifies the significance level for the power function. Default is 0.05.
-#' @param beta specifies the desired power. Default is 0.8.
+#' @param beta specifies the desired power, strictly between \code{alpha} and one. Default is 0.8. A zero effect or an effect canceled by bias gives a missing sample size for that method.
 #' @param nsamples sets the total sample size to the left, sample size to the left inside the bandwidth, total sample size to the right and sample size to the right of the cutoff inside the bandwidth to calculate the variance when the running variable is not specified. When not specified, the values are calculated using the running variable.
 #' @param samph sets the bandwidths at each side of the cutoff for power calculation. The first number is the bandwidth to the left of the cutoff and the second number is the bandwidth to the right.  Default values are the bandwidths used by \code{rdrobust}.
 #' @param bias set bias to the left and right of the cutoff. If not specified, the biases are estimated using \code{rdrobust}.
-#' @param variance set variance to the left and right of the cutoff. If not specified, the variances are estimated using \code{rdrobust}.
+#' @param variance sets the left and right variance constants for both methods. By default, \code{rdrobust} estimates separate robust bias-corrected and conventional variances.
 #' @param nratio specifies the proportion of treated units in the window. Default is the ratio of the standard deviation of the treated to the sum of the standard deviations for treated and controls.
 #' @param init.cond sets the initial condition for the Newton-Raphson algorithm that finds the sample size.  Default is the number of observations in the sample with non-missing values of the outcome and running variable.
 #' @param plot plots the power function using the conventional and robust bias corrected standard errors from \code{rdrobust}.
@@ -137,6 +137,10 @@ rdsampsi <- function(data = NULL,
   # Options, default values and error checking
   #################################################################
 
+  if (!is.finite(alpha) || !is.finite(beta) || alpha <= 0 || alpha >= beta || beta >= 1){
+    stop("require 0 < alpha < beta < 1")
+  }
+
   if (!is.null(data)){
     if (ncol(data)<2){stop('Too few variables specified in data')}
     else{
@@ -218,7 +222,8 @@ rdsampsi <- function(data = NULL,
   #################################################################
 
   if (!is.null(data)){
-    if (is.null(bias) | is.null(variance)){
+    fit <- is.null(bias) || is.null(variance)
+    if (fit){
       aux <- rdrobust::rdrobust(Y.rd,R.rd,c=cutoff,covs=covs,covs_drop=covs_drop,ginv.tol=ginv.tol,
                      deriv=deriv,p=p,q=q,h=h,b=b,rho=rho,cluster=cluster.rd,
                      kernel=kernel,bwselect=bwselect,vce=vce,nnmatch=nnmatch,scalepar=scalepar,scaleregul=scaleregul,
@@ -348,7 +353,7 @@ rdsampsi <- function(data = NULL,
     nplus.disp <- sum(R>=cutoff & !is.na(Y) & !is.na(R))
     nminus.disp <- sum(R<cutoff & !is.na(Y) & !is.na(R))
 
-    if (is.null(h)){
+    if (is.null(h) || !fit){
       hl <- hnew.l
       hr <- hnew.r
     } else{
@@ -370,7 +375,7 @@ rdsampsi <- function(data = NULL,
 
     N.disp <- sum(!is.na(Y) & !is.na(R))
 
-    if (is.null(bias) | is.null(variance)){
+    if (fit){
       bwselect <- aux$bwselect
       kernel_type <- aux$kernel
       vce_type <- aux$vce

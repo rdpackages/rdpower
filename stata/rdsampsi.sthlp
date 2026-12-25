@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 3.0 15-May-2026}{...}
+{* *! version 3.0.1 25-Dec-2026}{...}
 {viewerjumpto "Syntax" "rdsampsi##syntax"}{...}
 {viewerjumpto "Description" "rdsampsi##description"}{...}
 {viewerjumpto "Options" "rdsampsi##options"}{...}
@@ -99,7 +99,7 @@ Default is {cmd:c(0)}.{p_end}
 Default is {cmd:alpha(.05)}.{p_end}
 
 {p 4 8}{cmd:beta(}{it:#}{cmd:)} specifies the desired power.
-Default is {cmd:beta(.8)}.{p_end}
+The target must exceed {cmd:alpha()} and be below one. Default is {cmd:beta(.8)}.{p_end}
 
 {p 4 8}{cmd:{opt ns:amples}(}{it:# # # #}{cmd:)}  sets the total sample size to the left, sample size to the left inside the bandwidth, total sample size to the right and sample size 
 to the right of the cutoff inside the bandwidth to calculate the variance when the running variable is not specified.
@@ -108,7 +108,7 @@ When this option is not specified, the values are calculated using the running v
 {p 4 8}{cmd:samph(}{it:# #}{cmd:)} sets the bandwidths at each side of the cutoff for power calculation. The first number is the bandwidth to the left of the cutoff and the second number is the bandwidth to the right. 
 Default values are the bandwidths used by {cmd:rdrobust}.{p_end}
 
-{p 4 8}{cmd:all} displays the power using the conventional variance estimator, in addition to the robust bias corrected one.{p_end}
+{p 4 8}{cmd:all} also reports conventional sample sizes. A zero effect or an effect canceled by bias gives a missing sample size for that method.{p_end}
 
 {p 4 8}{cmd:plot} plots the power function using the robust bias corrected standard error from {cmd:rdrobust}. If {cmd:all} is specified, the conventional power function is also plotted.{p_end}
 
@@ -122,7 +122,7 @@ Default range is 0.2*range.{p_end}
 
 {p 4 8}{cmd:bias(}{it:# #}{cmd:)} allows the user to set bias to the left and right of the cutoff. If not specified, the biases are estimated using {cmd:rdrobust}.{p_end}
 
-{p 4 8}{cmd:{opt var:iance}(}{it:# #}{cmd:)} allows the user to set variance to the left and right of the cutoff. If not specified, the variances are estimated using {cmd:rdrobust}.{p_end}
+{p 4 8}{cmd:{opt var:iance}(}{it:# #}{cmd:)} allows the user to set variance to the left and right of the cutoff. Both methods use the supplied pair. Otherwise, {cmd:rdrobust} estimates separate conventional and robust bias-corrected variances.{p_end}
 
 {p 4 8}{cmd:nratio(}{it:#}{cmd:)} specifies the proportion of treated units in the window.
 Default is the ratio of the standard deviation of the treated to the sum of the standard deviations for treated and controls.{p_end}

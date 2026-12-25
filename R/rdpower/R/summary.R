@@ -1,6 +1,6 @@
 ###################################################################
 # Summary and print methods for rdpower
-# !version 3.0 15-May-2026
+# !version 3.0.1 25-Dec-2026
 # Authors: Matias D. Cattaneo, Rocio Titiunik, Gonzalo Vazquez-Bare
 ###################################################################
 

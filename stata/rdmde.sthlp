@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 3.0 15-May-2026}{...}
+{* *! version 3.0.1 25-Dec-2026}{...}
 {viewerjumpto "Syntax" "rdmde##syntax"}{...}
 {viewerjumpto "Description" "rdmde##description"}{...}
 {viewerjumpto "Options" "rdmde##options"}{...}
@@ -93,7 +93,7 @@ Default is {cmd:c(0)}.{p_end}
 Default is {cmd:alpha(.05)}.{p_end}
 
 {p 4 8}{cmd:beta(}{it:#}{cmd:)} specifies the desired power.
-Default is {cmd:beta(.8)}.{p_end}
+The target must exceed {cmd:alpha()} and be below one. Default is {cmd:beta(.8)}.{p_end}
 
 {p 4 8}{cmd:{opt ns:amples}(}{it:# # # #}{cmd:)}  sets the total sample size to the left, sample size to the left inside the bandwidth, total sample size to the right and sample size to the right of the cutoff inside the bandwidth 
 to calculate the variance when the running variable is not specified.
@@ -105,11 +105,11 @@ Default values are the sample sizes inside the chosen bandwidth.{p_end}
 {p 4 8}{cmd:samph(}{it:# #}{cmd:)} sets the bandwidths at each side of the cutoff for power calculation. The first number is the bandwidth to the left of the cutoff and the second number is the bandwidth to the right. 
 Default values are the bandwidths used by {cmd:rdrobust}.{p_end}
 
-{p 4 8}{cmd:all} displays the power using the conventional variance estimator, in addition to the robust bias corrected one.{p_end}
+{p 4 8}{cmd:all} also reports the conventional MDE. This is the nonnegative threshold on the increasing branch of the conventional power curve, after accounting for bias. The table shows missing values for targets outside the interval from alpha to one.{p_end}
 
 {p 4 8}{cmd:bias(}{it:# #}{cmd:)} allows the user to set bias to the left and right of the cutoff. If not specified, the biases are estimated using {cmd:rdrobust}.{p_end}
 
-{p 4 8}{cmd:{opt var:iance}(}{it:# #}{cmd:)} allows the user to set variance to the left and right of the cutoff. If not specified, the variances are estimated using {cmd:rdrobust}.{p_end}
+{p 4 8}{cmd:{opt var:iance}(}{it:# #}{cmd:)} allows the user to set variance to the left and right of the cutoff. Both methods use the supplied pair. Otherwise, {cmd:rdrobust} estimates separate conventional and robust bias-corrected variances.{p_end}
 
 {p 4 8}{cmd:init_cond(}{it:#}{cmd:)} sets the initial condition for the Newton-Raphson algorithm that finds the MDE.
 Default is 0.2 times the standard deviation of the outcome below the cutoff.{p_end}
@@ -253,13 +253,12 @@ Options are:{p_end}
 {synopt:{cmd:r(sampsi_l)}}number of observations inside the window to the left of the cutoff{p_end}
 {synopt:{cmd:r(sampsi_r)}}number of observations inside the window to the right of the cutoff{p_end}
 {synopt:{cmd:r(se_rbc)}}robust bias corrected standard error{p_end}
-{synopt:{cmd:r(power_rbc)}}power against tau using robust bias corrected standard error{p_end}
-{synopt:{cmd:r(se_conv)}}conventional standard error{p_end}
-{synopt:{cmd:r(power_conv)}}power against tau using conventional standard error{p_end}
+{synopt:{cmd:r(se_conv)}}conventional scale when {cmd:all} is specified{p_end}
+{synopt:{cmd:r(mde_conv)}}conventional MDE when {cmd:all} is specified{p_end}
 {synopt:{cmd:r(Vl_rb)}}robust variance to the left of the cutoff{p_end}
-{synopt:{cmd:r(Vr_rb)}}robust variance to the left of the cutoff{p_end}
+{synopt:{cmd:r(Vr_rb)}}robust variance to the right of the cutoff{p_end}
 {synopt:{cmd:r(bias_l)}}bias to the left of the cutoff{p_end}
-{synopt:{cmd:r(bias_r)}}bias to the left of the cutoff{p_end}
+{synopt:{cmd:r(bias_r)}}bias to the right of the cutoff{p_end}
 {synopt:{cmd:r(init_cond)}}initial condition of the Newton-Raphson algorithm{p_end}
 
 

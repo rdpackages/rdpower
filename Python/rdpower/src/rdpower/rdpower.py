@@ -38,7 +38,7 @@ def rdpower(data=None, cutoff=0, tau=None, alpha=0.05, nsamples=None, sampsi=Non
     - samph: Sets the bandwidths at each side of the cutoff for power calculation. The first number is the bandwidth to the left of the cutoff, and the second number is the bandwidth to the right. Default values are the bandwidths used by rdrobust.
     - all: Displays the power using the conventional variance estimator, in addition to the robust bias-corrected one.
     - bias: Sets bias to the left and right of the cutoff. If not specified, the biases are estimated using rdrobust.
-    - variance: Sets variance to the left and right of the cutoff. If not specified, the variances are estimated using rdrobust.
+    - variance: Sets variance to the left and right of the cutoff. Both methods use the supplied pair. Otherwise, rdrobust estimates separate robust bias-corrected and conventional variances.
     - plot: Plots the power function using the conventional and robust bias-corrected standard errors from rdrobust.
     - graph.range: Range of the plot.
     - covs: Option for rdrobust: specifies additional covariates to be used for estimation and inference.
@@ -165,6 +165,7 @@ def rdpower(data=None, cutoff=0, tau=None, alpha=0.05, nsamples=None, sampsi=Non
             raise ValueError('Need to specify both Vl and Vr')
         elif variance.size == 2:
             Vl_rb, Vr_rb = variance
+            Vl_cl, Vr_cl = variance
         else:
             raise ValueError('variance incorrectly specified')
 
@@ -176,7 +177,8 @@ def rdpower(data=None, cutoff=0, tau=None, alpha=0.05, nsamples=None, sampsi=Non
     #################################################################
 
     if data is not None:
-        if bias is None or variance is None:
+        fit = bias is None or variance is None or samph is None
+        if fit:
             aux = rdrobust(Y_rd, R_rd, c=cutoff, all=True, covs=covs, covs_drop=covs_drop, deriv=deriv, p=p, q=q, h=h, b=b, rho=rho, cluster=cluster_rd,
                             kernel=kernel, bwselect=bwselect, vce=vce, nnmatch=nnmatch, scalepar=scalepar, scaleregul=scaleregul,
                             sharpbw=sharpbw, fuzzy=fuzzy, level=level, weights=weights, subset=subset, masspoints=masspoints,
@@ -270,7 +272,7 @@ def rdpower(data=None, cutoff=0, tau=None, alpha=0.05, nsamples=None, sampsi=Non
         nplus_disp = sum((R >= cutoff) & (~np.isnan(Y)) & (~np.isnan(R)))
         nminus_disp = sum((R < cutoff) & (~np.isnan(Y)) & (~np.isnan(R)))
 
-        if h is None:
+        if h is None or not fit:
             hl = hnew_l
             hr = hnew_r
         else:
@@ -290,7 +292,7 @@ def rdpower(data=None, cutoff=0, tau=None, alpha=0.05, nsamples=None, sampsi=Non
 
         N_disp = sum((~np.isnan(Y)) & (~np.isnan(R)))
 
-        if bias is not None and variance is not None:
+        if not fit:
             bwselect = None
             kernel_type = None
             vce_type = None
@@ -336,7 +338,7 @@ def rdpower(data=None, cutoff=0, tau=None, alpha=0.05, nsamples=None, sampsi=Non
     print(f"HA:       tau  =  {round(tau, 3)}")
 
     if all == True:
-        print(f"Size dist.     =  {round(power_conv_list[3] - alpha, 3)}")
+        print(f"Size dist.     =  {round(power_conv_list[0] - alpha, 3)}")
 
     print('\n')
 
