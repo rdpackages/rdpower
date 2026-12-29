@@ -2,19 +2,13 @@
 ** RDPOWER Stata Package 
 ** Empirical Illustration
 ** Authors: Matias D. Cattaneo, Rocio Titiunik and Gonzalo Vazquez-Bare
-** Date: 2026-12-25
+** Date: 2026-12-29
 ********************************************************************************
 ** net install rdpower, from(https://raw.githubusercontent.com/rdpackages/rdpower/main/stata) replace
 ********************************************************************************
-** NOTE: If you are using rdrobust version 2020 or newer, the option 
-** "masspoints(off) stdvars(on)" may be needed in order to replicate the 
-** results in the Stata journal article. For example, line 31:
-**
-**     rdpow $Y $R, tau(5)
-**
-** should be replaced by:
-**
-**     rdpow $Y $R, tau(5) masspoints(off) stdvars(on)
+** For comparisons with the Stata Journal article, try masspoints(off) and stdvars(on).
+** Conventional results can differ from the printed illustration because
+** the bias adjustment now subtracts the left contribution from the right.
 ********************************************************************************
 
 use rdpower_senate.dta, clear

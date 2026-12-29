@@ -1,6 +1,6 @@
 ###################################################################
 # Auxiliary functions for rdpower
-# !version 3.0.1 25-Dec-2026
+# !version 3.0.2 29-Dec-2026
 # Authors: Matias D. Cattaneo, Rocio Titiunik, Gonzalo Vazquez-Bare
 ###################################################################
 
@@ -70,7 +70,7 @@ rdpower.powerNR <- function(x0, tau, stilde, z, beta) {
     if (x1 < 2) break
     check <- rdpower.powerfun(x1, tau, stilde, z)
     if (abs(check - beta) <= .Machine$double.eps) {
-      return(list(m = ceiling(x1), iter = iter, powercheck = check))
+      return(list(m = rdpower.ceiling(x1), iter = iter, powercheck = check))
     }
     x0 <- x1
   }
@@ -78,7 +78,7 @@ rdpower.powerNR <- function(x0, tau, stilde, z, beta) {
   # Small effects can make every sample-size derivative nearly zero.
   # Invert the same power function in standardized effect units instead.
   root <- rdpower.powerNR.mde(1, z, 1, z, beta)
-  m <- max(2, ceiling((root$mde * stilde / tau)^2))
+  m <- max(2, rdpower.ceiling((root$mde * stilde / tau)^2))
   list(m = m, iter = iter + root$iter, powercheck = root$powercheck)
 }
 
@@ -106,4 +106,13 @@ rdpower.powerNR.mde <- function(n, tau0, stilde, z, beta) {
   power <- rdpower.powerfun(n, tau0, stilde, z)
   if (abs(power - beta) > 1e-12) stop("MDE calculation failed to converge")
   list(mde = tau0, iter = iter, powercheck = power)
+}
+
+# Treat roundoff near an integer separately from fractional allocations.
+rdpower.ceiling <- function(x) {
+  if (!is.finite(x)) return(x)
+  nearest <- round(x)
+  if (nearest > 0 && abs(x - nearest) <= min(1e-6, 64 * .Machine$double.eps * x))
+    return(nearest)
+  ceiling(x)
 }

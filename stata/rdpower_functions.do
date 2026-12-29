@@ -2,7 +2,7 @@
 * Auxiliary functions for rdpow package
 * Authors: Matias D. Cattaneo, Rocio Titiunik, Gonzalo Vazquez-Bare
 ********************************************************************************
-*!version 3.0.1 25-Dec-2026
+*!version 3.0.2 29-Dec-2026
 
 version 16.0
 

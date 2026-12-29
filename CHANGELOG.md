@@ -3,6 +3,26 @@
 All notable changes to RDPOWER will be recorded here. This changelog starts
 with the May 2026 modernization baseline.
 
+## [R 3.0.2 / Python 2.0.2 / Stata 3.0.2] - 2026-12-29
+
+- Applied the conventional bias correction from [PR #13](https://github.com/rdpackages/rdpower/pull/13)
+  to power, minimum detectable effects and required sample sizes in all three
+  languages. The adjusted bias is the right contribution minus the left.
+- Matched the fitted standard errors from `rdrobust` for shared clusters,
+  rescaled effects and higher derivatives. Planning counts clusters per side
+  and reports the distinct count separately. All commands use the same
+  eligible sample for fitting, default effects, counts and plots.
+- Corrected the `rdmde` standard error fields. The previous values are now
+  `scale.rbc` and `scale.conv` in R and `scale_rbc` and `scale_conv` in Python
+  and Stata. Each is the design SE times the square root of the implied
+  total sample size.
+- Corrected conventional size distortion in `rdsampsi` and sample-size
+  rounding at integer boundaries. Added checks for invalid designs and
+  corrected the graphs for supplied counts and small or negative effects.
+- Preserved Stata matrices and scalars during calculations, returned results
+  from the `rdpower` alias and corrected the robust iteration count.
+- Corrected bandwidth and effective sample indexing in the R illustration.
+
 ## [R 3.0 / Python 2.0.0] - 2026-05-15
 
 Modernization release prepared across May 15-16, 2026.

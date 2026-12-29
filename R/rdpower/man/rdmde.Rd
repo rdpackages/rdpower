@@ -57,9 +57,9 @@ rdmde(
 
 \item{samph}{sets the bandwidths at each side of the cutoff for power calculation. The first number is the bandwidth to the left of the cutoff and the second number is the bandwidth to the right.  Default values are the bandwidths used by \code{rdrobust}.}
 
-\item{bias}{set bias to the left and right of the cutoff. If not specified, the biases are estimated using \code{rdrobust}.}
+\item{bias}{left and right bias constants in that order, estimated by \code{rdrobust} by default. Keep both signs. Conventional inference subtracts the bandwidth-adjusted left contribution from the right contribution.}
 
-\item{variance}{sets the left and right variance constants for both methods. By default, \code{rdrobust} estimates separate robust bias-corrected and conventional variances.}
+\item{variance}{sets the left and right variance constants for both methods in the units of the target estimand. Only estimated variances are adjusted for derivative order and scaling. By default, \code{rdrobust} estimates separate robust bias-corrected and conventional variances.}
 
 \item{init.cond}{sets the initial condition for the Newton-Raphson algorithm that finds the MDE.  Default is 0.2 times the standard deviation of the outcome below the cutoff.}
 
@@ -85,7 +85,7 @@ rdmde(
 
 \item{vce}{option for \code{rdrobust()}: specifies the variance-covariance estimator. Current options are \code{nn}, \code{hc0}, \code{hc1}, \code{hc2}, \code{hc3}, and, with \code{cluster} specified, \code{cr1}, \code{cr2}, and \code{cr3}.}
 
-\item{cluster}{option for \code{rdrobust()}: indicates the cluster ID variable used for cluster-robust variance estimation.}
+\item{cluster}{cluster IDs for cluster-robust inference. Planning counts an ID once per side where observed. A shared ID contributes twice to planning totals.}
 
 \item{nnmatch}{option for \code{rdrobust()}: minimum number of neighbors for \code{vce=nn}. Default is \code{nnmatch=3}.}
 
@@ -99,7 +99,7 @@ rdmde(
 
 \item{level}{option for \code{rdrobust()}: sets the confidence level for confidence intervals.}
 
-\item{weights}{option for \code{rdrobust()}: is the variable used for optional weighting of the estimation procedure. The unit-specific weights multiply the kernel function.}
+\item{weights}{option for \code{rdrobust()}: is the variable used for optional weighting of the estimation procedure. The unit-specific weights multiply the kernel function. Estimation and planning use complete cases with positive weights after subsetting.}
 
 \item{masspoints}{option for \code{rdrobust()}: checks and controls for repeated observations in tue running variable.}
 
@@ -115,7 +115,7 @@ rdmde(
 }
 \value{
 \item{mde}{MDE using robust bias corrected standard error}
-\item{se.rbc}{robust bias corrected standard error}
+\item{se.rbc}{Robust bias-corrected standard error for the planned design.}
 \item{sampsi.r}{number of observations inside the window to the right of the cutoff}
 \item{sampsi.l}{number of observations inside the window to the left of the cutoff}
 \item{samph.r}{bandwidth to the right of the cutoff}
@@ -126,9 +126,12 @@ rdmde(
 \item{Vr.rb}{Robust bias corrected variance to the right of the cutoff}
 \item{Vl.rb}{Robust bias corrected variance to the left of the cutoff}
 \item{N.r}{Total sample size to the right of the cutoff}
+\item{Nh.l, Nh.r}{Left and right counts in the sampling window.}
 \item{N.l}{Total sample size to the left of the cutoff}
+\item{n.clusters}{Distinct cluster IDs in the eligible sample, when clustering is used.}
 \item{mde.conv}{Nonnegative effect threshold on the increasing branch of the conventional power curve, accounting for bias. The table shows missing values for targets outside the open interval from alpha to one.}
-\item{se.conv}{conventional standard error}
+\item{se.conv}{Conventional standard error for the planned design.}
+\item{scale.rbc, scale.conv}{Corresponding standard errors multiplied by the square root of the implied total sample size. Earlier versions returned these scales in the standard error fields.}
 }
 \description{
 \code{rdmde()} performs MDE calculations for RD designs.
