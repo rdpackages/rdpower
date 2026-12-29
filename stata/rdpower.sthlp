@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 3.0.1 25-Dec-2026}{...}
+{* *! version 3.0.2 29-Dec-2026}{...}
 {viewerjumpto "Syntax" "rdpow##syntax"}{...}
 {viewerjumpto "Description" "rdpow##description"}{...}
 {viewerjumpto "Options" "rdpow##options"}{...}
@@ -112,16 +112,16 @@ Default values are the bandwidths used by {cmd:rdrobust}.{p_end}
 {p 4 8}{cmd:plot} plots the power function using the robust bias corrected standard error from {cmd:rdrobust}. If {cmd:all} is specified, the conventional power function is also plotted.{p_end}
 
 {p 4 8}{cmd:graph_range(}{it:# #}{cmd:)} specifies the range of the plot when {cmd:plot} option is used.
-Default range is [-1.5*tau ; 1.5*tau].{p_end}
+The default range extends 1.5 times the absolute effect on each side of zero, or three robust standard errors when the effect is zero.{p_end}
 
 {p 4 8}{cmd:graph_step(}{it:#}{cmd:)} specifies the step increment of the plot when {cmd:plot} option is used.
 Default range is 0.2*range.{p_end}
 
 {p 4 8}{cmd:graph_options(}{it:#}{cmd:)} specifies the graph options (title, axes titles, etc) to be passed to the plot when {cmd:plot} option is used.{p_end}
 
-{p 4 8}{cmd:bias(}{it:# #}{cmd:)} allows the user to set bias to the left and right of the cutoff. If not specified, the biases are estimated using {cmd:rdrobust}.{p_end}
+{p 4 8}{cmd:bias(}{it:# #}{cmd:)} sets the left and right bias constants, estimated by {cmd:rdrobust} by default. Keep both signs. Conventional inference subtracts the bandwidth-adjusted left contribution from the right contribution.{p_end}
 
-{p 4 8}{cmd:{opt var:iance}(}{it:# #}{cmd:)} allows the user to set variance to the left and right of the cutoff. Both methods use the supplied pair. Otherwise, {cmd:rdrobust} estimates separate conventional and robust bias-corrected variances.{p_end}
+{p 4 8}{cmd:{opt var:iance}(}{it:# #}{cmd:)} allows the user to set variance to the left and right of the cutoff. Both methods use the supplied variance constants in the units of the target estimand. Otherwise, {cmd:rdrobust} estimates separate conventional and robust bias-corrected variances.{p_end}
 
 {dlgtab:rdrobust options}
 
@@ -186,7 +186,9 @@ Options are:{p_end}
 
 {p 4 8}{cmd:level(}{it:#}{cmd:)} specifies confidence level for confidence intervals. Default is {cmd:level(95)}.{p_end}
 
-{p 4 8}{cmd:weights(}{it:weightsvar}{cmd:)} is the variable used for optional weighting of the estimation procedure. The unit-specific weights multiply the kernel function.{p_end}
+{p 4 8}{cmd:weights(}{it:weightsvar}{cmd:)} is the variable used for optional weighting of the estimation procedure. The unit-specific weights multiply the kernel function. Estimation and planning use complete cases with positive weights.{p_end}
+
+{p 4 8}With clustered standard errors, planning counts each ID once per side where observed. A cluster spanning the cutoff contributes twice to planning totals and once to {cmd:r(n_clusters)}.{p_end}
 
 {p 4 8}{cmd:scalepar(}{it:#}{cmd:)} specifies scaling factor for RD parameter of interest. This option is useful when the estimator of interest requires a known multiplicative factor rescaling (e.g., Sharp Kink RD).
 Default is {cmd:scalepar(1)} (no rescaling).{p_end}
@@ -253,6 +255,7 @@ Options are:{p_end}
 {synopt:{cmd:r(tau)}}treatment effect under alternative hypothesis{p_end}
 {synopt:{cmd:r(N_h_l)}}sample size in bandwidth to the left used to calculate variance{p_end}
 {synopt:{cmd:r(N_h_r)}}sample size in bandwidth to the right used to calculate variance{p_end}
+{synopt:{cmd:r(n_clusters)}}distinct cluster IDs in the eligible sample, when clustered{p_end}
 {synopt:{cmd:r(N_l)}}sample size to the left used to calculate variance{p_end}
 {synopt:{cmd:r(N_r)}}sample size to the right used to calculate variance{p_end}
 {synopt:{cmd:r(samph_l)}}bandwidth to the left of the cutoff{p_end}
@@ -266,7 +269,7 @@ Options are:{p_end}
 {synopt:{cmd:r(Vl_rb)}}robust variance to the left of the cutoff{p_end}
 {synopt:{cmd:r(Vr_rb)}}robust variance to the left of the cutoff{p_end}
 {synopt:{cmd:r(bias_l)}}bias to the left of the cutoff{p_end}
-{synopt:{cmd:r(bias_r)}}bias to the left of the cutoff{p_end}
+{synopt:{cmd:r(bias_r)}}bias to the right of the cutoff{p_end}
 
 {marker references}{...}
 {title:References}

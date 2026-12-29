@@ -1,6 +1,6 @@
 ###################################################################
 # Summary and print methods for rdpower
-# !version 3.0.1 25-Dec-2026
+# !version 3.0.2 29-Dec-2026
 # Authors: Matias D. Cattaneo, Rocio Titiunik, Gonzalo Vazquez-Bare
 ###################################################################
 
@@ -62,6 +62,8 @@ print.summary.rdpower <- function(x, ...) {
   cat(paste0(format("Order loc. poly.",   width=22), format(toString(d$p),           width=16), format(toString(d$p),           width=16))); cat("\n")
 
   if (d$clustered){
+    if (!is.null(x$n.clusters))
+      cat("Distinct clusters =", x$n.clusters, "(shared IDs count once per side for planning)\n")
     cat(paste0(format("Number of clusters",    width=22), format(toString(d$gminus),     width=16), format(toString(d$gplus),     width=16))); cat("\n")
     cat(paste0(format("Eff. num. of clusters", width=22), format(toString(d$gminus_h_l), width=16), format(toString(d$gplus_h_r), width=16))); cat("\n")
   }
@@ -147,6 +149,8 @@ print.summary.rdsampsi <- function(x, ...) {
   cat(paste0(format("BW loc. poly.",      width=22), format(toString(round(d$hl,3)),      width=16), format(toString(round(d$hr,3)),      width=16))); cat("\n")
   cat(paste0(format("Order loc. poly.",   width=22), format(toString(d$p),                width=16), format(toString(d$p),                width=16))); cat("\n")
   if (d$clustered){
+    if (!is.null(x$n.clusters))
+      cat("Distinct clusters =", x$n.clusters, "(shared IDs count once per side for planning)\n")
     cat(paste0(format("Number of clusters",    width=22), format(toString(d$gminus),     width=16), format(toString(d$gplus),     width=16))); cat("\n")
     cat(paste0(format("Eff. num. of clusters", width=22), format(toString(d$gminus_h_l), width=16), format(toString(d$gplus_h_r), width=16))); cat("\n")
   }
@@ -156,7 +160,7 @@ print.summary.rdsampsi <- function(x, ...) {
   cat(paste0(rep('=',89),collapse='')); cat('\n')
   if (d$clustered){
     cat(paste0(format('', width=28),
-               format('Number of clusters in window', width=35),
+               format('Cluster counts by side in window', width=35),
                format('Proportion', width=15))); cat('\n')
   } else{
     cat(paste0(format('', width=33),
@@ -225,6 +229,8 @@ print.summary.rdmde <- function(x, ...) {
   cat(paste0(format("BW loc. poly.",      width=22), format(toString(round(d$hl,3)), width=16), format(toString(round(d$hr,3)), width=16))); cat("\n")
   cat(paste0(format("Order loc. poly.",   width=22), format(toString(d$p),           width=16), format(toString(d$p),           width=16))); cat("\n")
   if (d$clustered){
+    if (!is.null(x$n.clusters))
+      cat("Distinct clusters =", x$n.clusters, "(shared IDs count once per side for planning)\n")
     cat(paste0(format("Number of clusters",    width=22), format(toString(d$gminus),     width=16), format(toString(d$gplus),     width=16))); cat("\n")
     cat(paste0(format("Eff. num. of clusters", width=22), format(toString(d$gminus_h_l), width=16), format(toString(d$gplus_h_r), width=16))); cat("\n")
   }

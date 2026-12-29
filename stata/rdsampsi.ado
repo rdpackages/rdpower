@@ -2,14 +2,14 @@
 * RDSAMPSI: sample size calculation for Regression Discontinuity Designs
 * Authors: Matias D. Cattaneo, Rocio Titiunik, Gonzalo Vazquez-Bare
 ********************************************************************************
-*!version 3.0.1 25-Dec-2026
+*!version 3.0.2 29-Dec-2026
 
 version 16.0
 
 capture program drop rdsampsi
 program define rdsampsi, rclass
 
-	syntax [anything] [if] [in] [, c(real 0) tau(numlist max=1) alpha(real .05) beta(real 0.8) samph(string) NSamples(string) all ///
+	syntax [anything] [if] [in] [, c(real 0) tau(string) alpha(real .05) beta(real 0.8) samph(string) NSamples(string) all ///
 											 bias(string) VARiance(string) nratio(numlist max=1) init_cond(numlist max=1) ///
 											 plot graph_range(string) graph_step(numlist max=1) graph_options(string) ///
 											 covs(string) covs_drop(string) deriv(real 0) p(real 1) q(numlist max=1) h(string) b(string) rho(real 0) ///
@@ -102,7 +102,7 @@ program define rdsampsi, rclass
 				exit 198
 			}
 			
-			if `nplus'<=0 | `n_hnew_l'<=0 | `nminus'<=0 | `n_hnew_r'<=0 {
+			if missing(`nplus', `nminus', `n_hnew_l', `n_hnew_r') | min(`nplus', `nminus', `n_hnew_l', `n_hnew_r') <= 0 {
 				di as error "sample sizes have to be >0"
 				exit 198
 			}
@@ -158,7 +158,7 @@ program define rdsampsi, rclass
 			di as error "variance incorrectly specified"
 			exit 125
 		}
-		if `vl'<=0 | `vr'<=0{
+		if missing(`vl', `vr') | `vl'<=0 | `vr'<=0{
 			di as error "variances have to be >0"
 			exit 198
 		}
@@ -271,7 +271,77 @@ program define rdsampsi, rclass
 	****************************************************************************
 	** Bias and variance
 	
+	if "`anything'" == "" & !`nodata' {
+		di as error "specify an outcome and running variable or a complete design"
+		exit 102
+	}
+	if missing(`c', `scalepar', `p', `deriv') | `scalepar' == 0 | ///
+		`deriv' < 0 | `deriv' > `p' | `p' > 20 | `p' != int(`p') | `deriv' != int(`deriv') {
+		di as error "require a finite cutoff, nonzero scalepar and integer orders 0 <= deriv <= p <= 20"
+		exit 198
+	}
+	if "`samph'" != "" {
+		if missing(`hnew_l', `hnew_r') | min(`hnew_l', `hnew_r') <= 0 {
+			di as error "sampling bandwidths must be positive"
+			exit 198
+		}
+	}
+	if "`bias'" != "" {
+		if missing(`bias_l', `bias_r') {
+			di as error "bias must contain two nonmissing values"
+			exit 198
+		}
+	}
+	if "`tau'" != "" {
+		* Preserve the full precision of a previously computed MDE.
+		confirm number `tau'
+		if missing(`tau') exit 198
+	}
+	if "`init_cond'" != "" {
+		if missing(`init_cond') exit 198
+	}
+	if `nodata' {
+		if `n_hnew_l' > `nminus' | `n_hnew_r' > `nplus' {
+			di as error "in-window counts cannot exceed side totals"
+			exit 198
+		}
+		if `cluster_vce' {
+			di as error "cluster identifiers require data"
+			exit 198
+		}
+	}
+
 	if `nodata' == 0 {
+		* Use the same eligible observations for estimation and planning.
+		local fuzzyvar : word 1 of `fuzzy'
+		if "`weights'" != "" {
+			quietly count if `touse' & `weights' < 0
+			if r(N) {
+				di as error "weights must be nonnegative"
+				exit 198
+			}
+			quietly replace `touse' = 0 if `weights' == 0
+		}
+		markout `touse' `y' `x' `covs' `fuzzyvar' `weights'
+		if `cluster_vce' {
+			markout `touse' `clustvar', strok
+			quietly tabulate `clustvar' if `touse'
+			local n_clusters = r(r)
+			local counter "tabulate `clustvar'"
+			local result r(r)
+		}
+		else {
+			local counter count
+			local result r(N)
+		}
+		quietly `counter' if `touse' & `x' < `c'
+		local nminus = `result'
+		quietly `counter' if `touse' & `x' >= `c'
+		local nplus = `result'
+		if min(`nminus', `nplus') <= 0 {
+			di as error "need observations on both sides of the cutoff"
+			exit 2000
+		}
 		
 		** Variance
 
@@ -293,25 +363,18 @@ program define rdsampsi, rclass
 			}
 			
 			if "`variance'" == ""{
-				mat VL_RB = e(V_rb_l)
-				mat VR_RB = e(V_rb_r)
-				mat VL_CL = e(V_cl_l)
-				mat VR_CL = e(V_cl_r)
-				
-				if `cluster_vce' {
-					qui tab `clustvar' if `x'!=. & `y'!=. & `touse'
-					local N = r(r)
-				}
-				else {
-					qui count if `x'!=. & `y'!=. & `touse'
-					local N = r(N)
-				}
-			
+				tempname VL_CL VR_CL VL_RB VR_RB
+				mat `VL_RB' = e(V_rb_l)
+				mat `VR_RB' = e(V_rb_r)
+				mat `VL_CL' = e(V_cl_l)
+				mat `VR_CL' = e(V_cl_r)
+				* RDROBUST stores covariance matrices on the coefficient scale.
+				local mult = (`nminus' + `nplus') * ((`scalepar') * exp(lnfactorial(`deriv')))^2
 				local pos = 1+`deriv'
-				local vl = `N'*(`hl'^(1+2*`deriv'))*VL_RB[`pos',`pos']
-				local vr = `N'*(`hr'^(1+2*`deriv'))*VR_RB[`pos',`pos']
-				local vl_cl = `N'*(`hl'^(1+2*`deriv'))*VL_CL[`pos',`pos']
-				local vr_cl = `N'*(`hr'^(1+2*`deriv'))*VR_CL[`pos',`pos']
+				local vl = `mult'*(`hl'^(1+2*`deriv'))*`VL_RB'[`pos',`pos']
+				local vr = `mult'*(`hr'^(1+2*`deriv'))*`VR_RB'[`pos',`pos']
+				local vl_cl = `mult'*(`hl'^(1+2*`deriv'))*`VL_CL'[`pos',`pos']
+				local vr_cl = `mult'*(`hr'^(1+2*`deriv'))*`VR_CL'[`pos',`pos']
 			}
 				
 			if "`samph'" == ""{
@@ -320,6 +383,15 @@ program define rdsampsi, rclass
 			}
 		}
 		
+		quietly `counter' if `touse' & `x' < `c' & `x' >= `c' - `hnew_l'
+		local n_hnew_l = `result'
+		quietly `counter' if `touse' & `x' >= `c' & `x' <= `c' + `hnew_r'
+		local n_hnew_r = `result'
+		if min(`n_hnew_l', `n_hnew_r') <= 0 {
+			di as error "sampling window must contain observations on both sides"
+			exit 2000
+		}
+
 		if "`vl_cl'" == "" | "`vr_cl'" == ""{
 			local vl_cl = `vl'
 			local vr_cl = `vr'
@@ -329,7 +401,7 @@ program define rdsampsi, rclass
 	
 	** Bias adjustment
 	
-	local bias = `bias_r'*`hnew_r'^(1+`p'-`deriv') + `bias_l'*`hnew_l'^(1+`p'-`deriv')
+	local bias = `bias_r'*`hnew_r'^(1+`p'-`deriv') - `bias_l'*`hnew_l'^(1+`p'-`deriv')
 	
 	** Variance adjustment
 	
@@ -342,12 +414,16 @@ program define rdsampsi, rclass
 	
 	* Critical value
 
-	local z = invnormal(1-`alpha'/2)
+	local z = -invnormal(`alpha'/2)
 	
 	* Set default value of tau
 	
 	if "`tau'" == ""{
 		qui sum `y' if `c'-`hnew_l'<=`x' & `x'<`c' & `touse'
+		if r(N) < 2 {
+			di as error "specify tau with fewer than two controls in the window"
+			exit 2001
+		}
 		local sd0 = r(sd)
 		local tau = 0.5*`sd0'
 	}	
@@ -355,7 +431,7 @@ program define rdsampsi, rclass
 	* Set initial value for Newton-Raphson
 	
 	if "`init_cond'" == ""{
-		qui count if `x'!=. & `y'!=. & `touse'
+		qui count if `touse'
 		local N0 = r(N)
 	}
 	else {
@@ -365,12 +441,35 @@ program define rdsampsi, rclass
 	* Find m
 	
 	di as text "Calculating sample size..."
-	mata: rdpower_powerNR(`N0',`tau',`stilde',`z',`beta')
-	local m = m_rdpower
-	
-	*** if all!=""?
-	mata: rdpower_powerNR(`N0',`tau'+`bias',`stilde_cl',`z',`beta')
-	local m_cl = m_rdpower
+	* The shipped Mata library writes fixed scalar names. Restore the
+	* caller's scalars even if inversion fails.
+	local outputs m_rdpower mde_rdpower iter_rdpower powercheck_rdpower
+	foreach key of local outputs {
+		capture confirm scalar `key'
+		if !_rc {
+			tempname saved
+			scalar `saved' = scalar(`key')
+			local saved_`key' `saved'
+		}
+	}
+	capture noisily {
+		mata: rdpower_powerNR(`N0',`tau',`stilde',`z',`beta')
+		local m = scalar(m_rdpower)
+		local iter = scalar(iter_rdpower)
+
+		mata: rdpower_powerNR(`N0',`tau'+`bias',`stilde_cl',`z',`beta')
+		local m_cl = scalar(m_rdpower)
+	}
+	local rc = _rc
+	foreach key of local outputs {
+		if "`saved_`key''" != "" {
+			scalar `key' = scalar(`saved_`key'')
+		}
+		else {
+			capture scalar drop `key'
+		}
+	}
+	if `rc' exit `rc'
 	di as text "Sample size obtained."
 
 	
@@ -381,54 +480,36 @@ program define rdsampsi, rclass
 		local nratio_cl = sqrt(`vr_cl')/(sqrt(`vr_cl')+sqrt(`vl_cl'))
 	}
 
-	if `nodata' == 0 {
-		if `cluster_vce' {
-		
-			qui tab `clustvar' if `x'!=. & `y'!=. & `touse'
-			local N = r(r)
-			
-			qui tab `clustvar' if `x'>=`c' & `x'!=. & `y'!=. & `touse'
-			local nplus = r(r)
-			
-			qui tab `clustvar' if `x'<`c' & `x'!=. & `y'!=. & `touse'
-			local nminus = r(r)
-			
-			qui tab `clustvar' if `x'>=`c'&`x'<=`c'+`hnew_r'  & `x'!=. & `y'!=. & `touse'
-			local n_hnew_r = r(r)
-			
-			qui tab `clustvar' if `x'<`c'&`x'>=`c'-`hnew_l'  & `x'!=. & `y'!=. & `touse'
-			local n_hnew_l = r(r)	
-			
-		}
-		else {
-			qui count if `x'!=. & `y'!=. & `touse'
-			local N = r(N)
-			
-			qui count if `x'>=`c' & `x'!=. & `y'!=. & `touse'
-			local nplus = r(N)
-			
-			qui count if `x'<`c' & `x'!=. & `y'!=. & `touse'
-			local nminus = r(N)
-			
-			qui count if `x'>=`c'&`x'<=`c'+`hnew_r'  & `x'!=. & `y'!=. & `touse'
-			local n_hnew_r = r(N)
-			
-			qui count if `x'<`c'&`x'>=`c'-`hnew_l'  & `x'!=. & `y'!=. & `touse'
-			local n_hnew_l = r(N)	
+	* Mata rounds upward. Undo an extra unit only if the preceding
+	* integer attains the target to rounding precision.
+	foreach v in m m_cl {
+		if ``v'' > 2 & ``v'' < . {
+			local prev = ``v'' - 1
+			local effect = cond("`v'" == "m", `tau', `tau' + `bias')
+			local scale = cond("`v'" == "m", `stilde', `stilde_cl')
+			local u = sqrt(`prev') * abs(`effect') / `scale'
+			local prob = normal(`u'-`z') + normal(-`u'-`z')
+			local slope = `u' * (normalden(`u'-`z') - normalden(`u'+`z')) / (2*`prev')
+			local tol = min(1e-6, 64*c(epsdouble)*`prev')
+			if abs(`prob' - `beta') <= `tol'*`slope' local `v' = `prev'
 		}
 	}
-	
+
 	local denom = `nratio'*`nplus'/`n_hnew_r' + (1-`nratio')*`nminus'/`n_hnew_l'
 	local denom_cl = `nratio_cl'*`nplus'/`n_hnew_r' + (1-`nratio_cl')*`nminus'/`n_hnew_l'	
 	
 	local M = `m'/`denom'
-	local Mr = ceil(`M'*`nratio')
-	local Ml = ceil(`M'*(1-`nratio'))
+	local part = `M'*`nratio'
+	local Mr = ceil(`part' - min(1e-6, 64*c(epsdouble)*`part'))
+	local part = `M'*(1-`nratio')
+	local Ml = ceil(`part' - min(1e-6, 64*c(epsdouble)*`part'))
 	local M = `Ml' + `Mr'
 	
 	local M_cl = `m_cl'/`denom_cl'
-	local Mr_cl = ceil(`M_cl'*`nratio_cl')
-	local Ml_cl = ceil(`M_cl'*(1-`nratio_cl'))
+	local part = `M_cl'*`nratio_cl'
+	local Mr_cl = ceil(`part' - min(1e-6, 64*c(epsdouble)*`part'))
+	local part = `M_cl'*(1-`nratio_cl')
+	local Ml_cl = ceil(`part' - min(1e-6, 64*c(epsdouble)*`part'))
 	local M_cl = `Ml_cl' + `Mr_cl'
 	
 
@@ -439,10 +520,10 @@ program define rdsampsi, rclass
 		
 		* Left panel
 
-		qui count if `x'>=`c' & `x'!=. & `y'!=. & `touse'
+		qui count if `x'>=`c' & `touse'
 		local nplus_disp = r(N)
 		
-		qui count if `x'<`c' & `x'!=. & `y'!=. & `touse'
+		qui count if `x'<`c' & `touse'
 		local nminus_disp = r(N)
 		
 		if "`hl'" == "" | "`hr'" == ""{
@@ -450,29 +531,29 @@ program define rdsampsi, rclass
 			local hr = `hnew_r'
 		}
 		
-		qui count if `x'>=`c'&`x'<=`c'+`hr'  & `x'!=. & `y'!=. & `touse'
+		qui count if `x'>=`c'&`x'<=`c'+`hr'  & `touse'
 		local n_hnew_r_disp = r(N)
 		
-		qui count if `x'<`c'&`x'>=`c'-`hl'  & `x'!=. & `y'!=. & `touse'
+		qui count if `x'<`c'&`x'>=`c'-`hl'  & `touse'
 		local n_hnew_l_disp = r(N)	
 		
 		if `cluster_vce' {
-			qui tab `clustvar' if `x'>=`c' & `x'!=. & `y'!=. & `touse'
+			qui tab `clustvar' if `x'>=`c' & `touse'
 			local gplus = r(r)
 			
-			qui tab `clustvar' if `x'<`c' & `x'!=. & `y'!=. & `touse'
+			qui tab `clustvar' if `x'<`c' & `touse'
 			local gminus = r(r)
 			
-			qui tab `clustvar' if `x'>=`c'&`x'<=`c'+`hr' & `x'!=. & `y'!=. & `touse'
+			qui tab `clustvar' if `x'>=`c'&`x'<=`c'+`hr' & `touse'
 			local gplus_h_r = r(r)
 			
-			qui tab `clustvar' if `x'<`c'&`x'>=`c'-`hl' & `x'!=. & `y'!=. & `touse'
+			qui tab `clustvar' if `x'<`c'&`x'>=`c'-`hl' & `touse'
 			local gminus_h_l = r(r)
 		}
 		
 		* Right panel
 		
-		qui count if `x'!=. & `y'!=. & `touse'
+		qui count if `touse'
 		local N_disp = r(N)
 		
 		if "`bias'" == "" | "`variance'" == ""{
@@ -519,7 +600,8 @@ program define rdsampsi, rclass
 	
 	local se_cl_aux = `stilde_cl'/sqrt(`m_cl')
 	local size_dist = 1 - normal(`bias'/`se_cl_aux'+`z') ///
-						+ normal(`bias'/`se_cl_aux'-`z')
+						+ normal(`bias'/`se_cl_aux'-`z') - `alpha'
+	if `bias' == 0 local size_dist = 0
 	
 	
 	
@@ -568,7 +650,7 @@ program define rdsampsi, rclass
 	
 	di as text "{hline 22}{c TT}{hline 56}"
 	if `cluster_vce' {
-		di as text  				_col(22) " {c |}"	  _col(30) "Number of clusters in window"										_col(70) "Proportion"
+		di as text  				_col(22) " {c |}"	  _col(30) "Cluster counts by side in window"										_col(70) "Proportion"
 	}
 	else {
 		di as text  				_col(22) " {c |}"	  _col(32) "Number of obs in window"										_col(70) "Proportion"
@@ -585,6 +667,8 @@ program define rdsampsi, rclass
 
 	if `cluster_vce' {
 			disp as text "Standard errors clustered by " as res "`clustvar'" as text "."
+			di as text "Distinct clusters in sample = " as result `n_clusters'
+			di as text "Planning totals count shared clusters once per side."
 	}
 	
 	
@@ -593,12 +677,13 @@ program define rdsampsi, rclass
 
 	if "`plot'" != "" {
 	
-		qui count if `x'!=. & `y'!=.
-		local N_plot = r(N)
+		local N_plot = `nminus' + `nplus'
 	
 		local tau_round = round(`tau',.01)
 		
 		if "`graph_range'" != ""{
+			local w: word count `graph_range'
+			if `w' != 2 exit 198
 			tokenize `graph_range'
 			local left `1'
 			local right `2'
@@ -611,8 +696,14 @@ program define rdsampsi, rclass
 			local step `graph_step'
 		}
 		else {
-			local step = ceil(`N_plot'/10)
+			local step = ceil((`right'-`left')/10)
 		}
+		if missing(`left', `right', `step') | `left' >= `right' | `step' <= 0 | `left' < 0 {
+			di as error "invalid graph range or step"
+			exit 198
+		}
+		if `M' < . local line_M "xline(`M', lcolor(eltgreen) lpattern(shortdash) lwidth(vthin))"
+		if `M_cl' < . local line_M_cl "xline(`M_cl', lcolor(eltgreen) lpattern(shortdash) lwidth(vthin))"
 		if "`graph_options'" == "" {
 		
 			if "`all'" != ""{
@@ -623,8 +714,8 @@ program define rdsampsi, rclass
 									 + normal(sqrt(x*`denom_cl')*(`tau'+`bias')/`stilde_cl'-`z'), ///
 							range(`left' `right')), ///
 				   yline(`beta', lpattern(shortdash) lcolor(black)) ///
-				   xline(`M', lcolor(eltgreen) lpattern(shortdash) lwidth(vthin)) ///
-				   xline(`M_cl', lcolor(eltgreen) lpattern(shortdash) lwidth(vthin)) ///
+				   `line_M' ///
+				   `line_M_cl' ///
 				   legend(label(1 "robust bias corrected") label(2 "conventional"))	///
 				   ytitle("power") xtitle("total sample size in window") xlabel(`left'(`step')`right') ///
 				   note("Power function for tau = `tau_round', alpha = `alpha', beta = `beta' (horizontal dashed line).")
@@ -634,7 +725,7 @@ program define rdsampsi, rclass
 									 + normal(sqrt(x*`denom')*`tau'/`stilde'-`z'), ///
 							range(`left' `right')), ///	
 				   yline(`beta', lpattern(shortdash) lcolor(black) lwidth(thin)) ///
-				   xline(`M', lcolor(eltgreen) lpattern(shortdash) lwidth(vthin)) ///
+				   `line_M' ///
 				   legend(label(1 "robust bias corrected"))	///
 				   ytitle("power") xtitle("total sample size in window") xlabel(`left'(`step')`right') ///
 				   note("Power function for tau = `tau_round', alpha = `alpha', beta = `beta' (horizontal dashed line).")
@@ -667,7 +758,7 @@ program define rdsampsi, rclass
 	** Return values
 
 	return scalar init_cond = `N0'
-	return scalar no_iter = iter_rdpower
+	return scalar no_iter = `iter'
 	if "`all'" != ""{
 		return scalar sampsi_h_tot_cl = `M_cl'
 		return scalar sampsi_h_r_cl = `Mr_cl'
@@ -692,6 +783,7 @@ program define rdsampsi, rclass
 	return scalar samph_l = `hnew_l'
 	return scalar tau = `tau'
 	return scalar beta = `beta'
+	if `cluster_vce' return scalar n_clusters = `n_clusters'
 	return scalar alpha = `alpha'
 
 end

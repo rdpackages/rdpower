@@ -1,6 +1,6 @@
 ###################################################################
 # rdmde: minimum detectable effect calculations for RD designs
-# !version 3.0.1 25-Dec-2026
+# !version 3.0.2 29-Dec-2026
 # Authors: Matias D. Cattaneo, Rocio Titiunik, Gonzalo Vazquez-Bare
 ###################################################################
 
@@ -28,8 +28,8 @@
 #' @param nsamples sets the total sample size to the left, sample size to the left inside the bandwidth, total sample size to the right and sample size to the right of the cutoff inside the bandwidth to calculate the variance when the running variable is not specified. When not specified, the values are calculated using the running variable.
 #' @param sampsi sets the sample size at each side of the cutoff for power calculation. The first number is the sample size to the left of the cutoff and the second number is the sample size to the right. Default values are the sample sizes inside the chosen bandwidth.
 #' @param samph sets the bandwidths at each side of the cutoff for power calculation. The first number is the bandwidth to the left of the cutoff and the second number is the bandwidth to the right.  Default values are the bandwidths used by \code{rdrobust}.
-#' @param bias set bias to the left and right of the cutoff. If not specified, the biases are estimated using \code{rdrobust}.
-#' @param variance sets the left and right variance constants for both methods. By default, \code{rdrobust} estimates separate robust bias-corrected and conventional variances.
+#' @param bias left and right bias constants in that order, estimated by \code{rdrobust} by default. Keep both signs. Conventional inference subtracts the bandwidth-adjusted left contribution from the right contribution.
+#' @param variance sets the left and right variance constants for both methods in the units of the target estimand. Only estimated variances are adjusted for derivative order and scaling. By default, \code{rdrobust} estimates separate robust bias-corrected and conventional variances.
 #' @param init.cond sets the initial condition for the Newton-Raphson algorithm that finds the MDE.  Default is 0.2 times the standard deviation of the outcome below the cutoff.
 #' @param covs option for \code{rdrobust()}: specifies additional covariates to be used for estimation and inference.
 #' @param covs_drop option for \code{rdrobust()}: if TRUE, it checks for collinear additional covariates and drops them. Default is TRUE.
@@ -42,14 +42,14 @@
 #' @param kernel option for \code{rdrobust()}: kernel function used to construct the local-polynomial estimators.
 #' @param bwselect option for \code{rdrobust()}: specifies the bandwidth selection procedure to be used.
 #' @param vce option for \code{rdrobust()}: specifies the variance-covariance estimator. Current options are \code{nn}, \code{hc0}, \code{hc1}, \code{hc2}, \code{hc3}, and, with \code{cluster} specified, \code{cr1}, \code{cr2}, and \code{cr3}.
-#' @param cluster option for \code{rdrobust()}: indicates the cluster ID variable used for cluster-robust variance estimation.
+#' @param cluster cluster IDs for cluster-robust inference. Planning counts an ID once per side where observed. A shared ID contributes twice to planning totals.
 #' @param nnmatch option for \code{rdrobust()}: minimum number of neighbors for \code{vce=nn}. Default is \code{nnmatch=3}.
 #' @param scalepar option for \code{rdrobust()}: specifies scaling factor for RD parameter of interest.
 #' @param scaleregul option for \code{rdrobust()}: specifies scaling factor for the regularization terms of bandwidth selectors.
 #' @param sharpbw option for \code{rdrobust()}: if \code{TRUE}, fuzzy RD estimation uses bandwidth selection for the sharp RD model.
 #' @param fuzzy option for \code{rdrobust()}: specifies the treatment status variable used to implement fuzzy RD estimation.
 #' @param level option for \code{rdrobust()}: sets the confidence level for confidence intervals.
-#' @param weights option for \code{rdrobust()}: is the variable used for optional weighting of the estimation procedure. The unit-specific weights multiply the kernel function.
+#' @param weights option for \code{rdrobust()}: is the variable used for optional weighting of the estimation procedure. The unit-specific weights multiply the kernel function. Estimation and planning use complete cases with positive weights after subsetting.
 #' @param masspoints option for \code{rdrobust()}: checks and controls for repeated observations in tue running variable.
 #' @param bwcheck option for \code{rdrobust()}: if a positive integer is provided, the preliminary bandwidth used in the calculations is enlarged so that at least \code{bwcheck} unique observations are used.
 #' @param bwrestrict option for \code{rdrobust()}: if TRUE, computed bandwidths are restricted to lie withing the range of \code{x}. Default is \code{bwrestrict=TRUE}.
@@ -59,7 +59,7 @@
 #'
 #' @return
 #' \item{mde}{MDE using robust bias corrected standard error}
-#' \item{se.rbc}{robust bias corrected standard error}
+#' \item{se.rbc}{Robust bias-corrected standard error for the planned design.}
 #' \item{sampsi.r}{number of observations inside the window to the right of the cutoff}
 #' \item{sampsi.l}{number of observations inside the window to the left of the cutoff}
 #' \item{samph.r}{bandwidth to the right of the cutoff}
@@ -70,9 +70,12 @@
 #' \item{Vr.rb}{Robust bias corrected variance to the right of the cutoff}
 #' \item{Vl.rb}{Robust bias corrected variance to the left of the cutoff}
 #' \item{N.r}{Total sample size to the right of the cutoff}
+#' \item{Nh.l, Nh.r}{Left and right counts in the sampling window.}
 #' \item{N.l}{Total sample size to the left of the cutoff}
+#' \item{n.clusters}{Distinct cluster IDs in the eligible sample, when clustering is used.}
 #' \item{mde.conv}{Nonnegative effect threshold on the increasing branch of the conventional power curve, accounting for bias. The table shows missing values for targets outside the open interval from alpha to one.}
-#' \item{se.conv}{conventional standard error}
+#' \item{se.conv}{Conventional standard error for the planned design.}
+#' \item{scale.rbc, scale.conv}{Corresponding standard errors multiplied by the square root of the implied total sample size. Earlier versions returned these scales in the standard error fields.}
 #'
 #'
 #' @examples
@@ -127,44 +130,32 @@ rdmde <- function(data = NULL,
   # Options, default values and error checking
   #################################################################
 
-  if (!is.finite(alpha) || !is.finite(beta) || alpha <= 0 || alpha >= beta || beta >= 1){
-    stop("require 0 < alpha < beta < 1")
-  }
-
-  if (!is.null(data)){
-    if (ncol(data)<2){stop('Too few variables specified in data')}
-    else if (ncol(data)>2){stop('Too many variables specified in data')}
-    else{
-      Y <- data[,1]
-      R <- data[,2]
-      Y.rd <- Y
-      R.rd <- R
-      cluster.rd <- cluster
-      sample <- rdpower.subset.sample(Y, R, cluster, subset)
-      Y <- sample$Y
-      R <- sample$R
-      cluster <- sample$cluster
-    }
-  }
-
-  if (!is.null(nsamples)){
-    if (!is.null(data)){warning('nsamples ignored when data is specified')}
-    else{
-      if (!(!is.null(bias) & !is.null(variance) & !is.null(samph) & !is.null(init.cond))){stop('not enough information to calculate power without data')}
-      if (length(nsamples)!=4){
-        stop('incorrect number of arguments in nsamples')
-      } else{
-        if (sum(nsamples%%1)!=0){stop('sample sizes in nsamples have to be integers')}
-        if (min(nsamples)<=0){stop('sample sizes in nsamples have to be >0')}
-        nminus <- nsamples[1]
-        n.hnew.l <- nsamples[2]
-        nplus <- nsamples[3]
-        n.hnew.r <- nsamples[4]
-      }
-    }
+  rdpower.check.design(alpha, cutoff, p, deriv, scalepar, samph, bias, variance)
+  rdpower.scalar(beta, "beta")
+  if (alpha >= beta || beta >= 1) stop("require 0 < alpha < beta < 1")
+  if (!is.null(init.cond)) rdpower.scalar(init.cond, "init.cond")
+  if (is.null(data)) {
+    if (is.null(nsamples) || is.null(bias) || is.null(variance) ||
+        is.null(samph) || is.null(init.cond))
+      stop("incomplete design for calculation without data")
+    rdpower.nsamples(nsamples, cluster)
+    nminus <- nsamples[1]
+    n.hnew.l <- nsamples[2]
+    nplus <- nsamples[3]
+    n.hnew.r <- nsamples[4]
+  } else {
+    if (!is.null(nsamples)) warning("nsamples ignored when data is specified")
+    sample <- rdpower.sample(data, cutoff, subset, cluster, covs, fuzzy, weights)
+    Y <- sample$Y
+    R <- sample$R
+    cluster <- sample$cluster
+    counts <- rdpower.counts(R, cutoff, cluster)
+    nminus <- counts[1]
+    nplus <- counts[2]
   }
 
   if (!is.null(sampsi)){
+    if (!is.numeric(sampsi) || !length(sampsi) || any(!is.finite(sampsi))) stop("invalid sampsi")
     if (sum(sampsi%%1)!=0){stop('sample sizes in sampsi have to be integers')}
     if (min(sampsi)<=0){stop('sample sizes in sampsi have to be >0')}
     if (length(sampsi)==1){
@@ -223,10 +214,10 @@ rdmde <- function(data = NULL,
 
     fit <- is.null(bias) || is.null(variance) || is.null(samph)
     if (fit){
-      aux <- rdrobust::rdrobust(Y.rd,R.rd,c=cutoff,covs=covs,covs_drop=covs_drop,ginv.tol=ginv.tol,
-                     deriv=deriv,p=p,q=q,h=h,b=b,rho=rho,cluster=cluster.rd,
+      aux <- rdrobust::rdrobust(Y,R,c=cutoff,covs=sample$covs,covs_drop=covs_drop,ginv.tol=ginv.tol,
+                     deriv=deriv,p=p,q=q,h=h,b=b,rho=rho,cluster=cluster,
                      kernel=kernel,bwselect=bwselect,vce=vce,nnmatch=nnmatch,scalepar=scalepar,scaleregul=scaleregul,
-                     sharpbw=sharpbw,fuzzy=fuzzy,level=level,weights=weights,subset=subset,
+                     sharpbw=sharpbw,fuzzy=sample$fuzzy,level=level,weights=sample$weights,
                      masspoints=masspoints,bwcheck=bwcheck,bwrestrict=bwrestrict,stdvars=stdvars)
 
       h.aux <- aux$bws
@@ -239,55 +230,30 @@ rdmde <- function(data = NULL,
         bias.r <- bias[2]/(h.r^(1+p-deriv))
       }
 
-      if (is.null(variance)){
-        VL.CL <- aux$V_cl_l
-        VR.CL <- aux$V_cl_r
-        VL.RB <- aux$V_rb_l
-        VR.RB <- aux$V_rb_r
-
-        if (!is.null(cluster)){
-          N <- length(table(cluster[!is.na(Y) & !is.na(R)]))
-        } else{
-          N <- sum(!is.na(Y) & !is.na(R))
-        }
-        pos <- 1 + deriv
-        Vl.cl <- N*(h.l^(1+2*deriv))*VL.CL[pos,pos]
-        Vr.cl <- N*(h.r^(1+2*deriv))*VR.CL[pos,pos]
-        Vl.rb <- N*(h.l^(1+2*deriv))*VL.RB[pos,pos]
-        Vr.rb <- N*(h.r^(1+2*deriv))*VR.RB[pos,pos]
+      if (is.null(variance)) {
+        constants <- rdpower.variances(aux, nminus + nplus, h.l, h.r, deriv, scalepar)
+        Vl.rb <- constants$rb.l
+        Vr.rb <- constants$rb.r
+        Vl.cl <- constants$cl.l
+        Vr.cl <- constants$cl.r
       }
     }
 
-    ## Set default new bandwith
-
-    if (is.null(samph)){
+    if (is.null(samph)) {
       hnew.l <- h.l
       hnew.r <- h.r
     }
-
-    ## Calculate sample sizes
-
-    if (!is.null(cluster)){
-      N <- length(table(cluster[!is.na(Y)&!is.na(R)]))
-      nplus <- length(table(cluster[R>=cutoff & !is.na(Y) & !is.na(R)]))
-      nminus <- length(table(cluster[R<cutoff & !is.na(Y) & !is.na(R)]))
-      n.hnew.r <- length(table(cluster[R>=cutoff & R<= cutoff + hnew.r & !is.na(Y) & !is.na(R)]))
-      n.hnew.l <- length(table(cluster[R<cutoff & R>= cutoff - hnew.l & !is.na(Y) & !is.na(R)]))
-    } else{
-      N <- sum(!is.na(Y) & !is.na(R))
-      nplus <- sum(R>=cutoff & !is.na(Y) & !is.na(R))
-      nminus <- sum(R<cutoff & !is.na(Y) & !is.na(R))
-      n.hnew.r <- sum(R>=cutoff & R<= cutoff + hnew.r & !is.na(Y) & !is.na(R))
-      n.hnew.l <- sum(R<cutoff & R>= cutoff - hnew.l & !is.na(Y) & !is.na(R))
-    }
-
+    window <- rdpower.counts(R, cutoff, cluster, hnew.l, hnew.r)
+    if (any(window == 0))
+      stop("sampling window must contain observations on both sides")
+    n.hnew.l <- window[1]
+    n.hnew.r <- window[2]
   }
 
-  if (is.null(sampsi)){
+  if (is.null(sampsi)) {
     ntilde.l <- n.hnew.l
     ntilde.r <- n.hnew.r
   }
-
   ntilde <- nplus*(ntilde.r/n.hnew.r) + nminus*(ntilde.l/n.hnew.l)
 
 
@@ -305,7 +271,7 @@ rdmde <- function(data = NULL,
 
   ## Bias adjustment
 
-  bias <- bias.r*hnew.r^(1+p-deriv) + bias.l*hnew.l^(1+p-deriv)
+  bias <- bias.r*hnew.r^(1+p-deriv) - bias.l*hnew.l^(1+p-deriv)
 
   #################################################################
   # MDE calculation
@@ -315,13 +281,13 @@ rdmde <- function(data = NULL,
   ## Set initial condition for Newton-Raphson
 
   if (is.null(init.cond)){
-    sd0 <- sd(Y[R<cutoff],na.rm=TRUE)
+    sd0 <- if (sum(R < cutoff) > 1) sd(Y[R < cutoff]) else 0
     tau0 <- 0.2*sd0
   } else{
     tau0 <- init.cond
   }
 
-  z <- qnorm(1-alpha/2)
+  z <- qnorm(alpha/2, lower.tail = FALSE)
   # Solve for the positive shift in the power function. For conventional
   # inference that shift is tau + bias, so invert it on the effect scale.
   effect <- function(target, scale, adjustment = 0) {
@@ -344,10 +310,10 @@ rdmde <- function(data = NULL,
 
     # Left panel
 
-    nplus.disp <- sum(R>=cutoff & !is.na(Y) & !is.na(R))
-    nminus.disp <- sum(R<cutoff & !is.na(Y) & !is.na(R))
+    nplus.disp <- sum(R>=cutoff)
+    nminus.disp <- sum(R<cutoff)
 
-    if (is.null(h) || !fit){
+    if (!fit){
       hl <- hnew.l
       hr <- hnew.r
     } else{
@@ -355,19 +321,20 @@ rdmde <- function(data = NULL,
       hr <- h.r
     }
 
-    nhr.disp <- sum(R>=cutoff & R<= cutoff + hr & !is.na(Y) & !is.na(R))
-    nhl.disp <- sum(R<cutoff & R>= cutoff - hl & !is.na(Y) & !is.na(R))
+    nhr.disp <- sum(R>=cutoff & R<= cutoff + hr)
+    nhl.disp <- sum(R<cutoff & R>= cutoff - hl)
 
-    if (!is.null(cluster)){
-      gplus <- length(table(cluster[R>=cutoff & !is.na(Y) & !is.na(R)]))
-      gminus <- length(table(cluster[R<cutoff & !is.na(Y) & !is.na(R)]))
-      gplus_h_r <- length(table(cluster[R>=cutoff & R<= cutoff + hr & !is.na(Y) & !is.na(R)]))
-      gminus_h_l <- length(table(cluster[R<cutoff & R>= cutoff - hl & !is.na(Y) & !is.na(R)]))
+    if (!is.null(cluster)) {
+      gminus <- nminus
+      gplus <- nplus
+      fit.counts <- rdpower.counts(R, cutoff, cluster, hl, hr)
+      gminus_h_l <- fit.counts[1]
+      gplus_h_r <- fit.counts[2]
     }
 
     # Right panel
 
-    N.disp <- sum(!is.na(Y) & !is.na(R))
+    N.disp <- length(Y)
 
     if (!fit){
       bwselect <- NA
@@ -384,10 +351,6 @@ rdmde <- function(data = NULL,
 
     # Left panel
 
-    if (!is.null(cluster)){
-      gplus <- NA
-      gminus <- NA
-    }
     nplus.disp <- NA
     nminus.disp <- NA
     nhr.disp <- NA
@@ -410,7 +373,8 @@ rdmde <- function(data = NULL,
   #################################################################
 
   output <- list(mde = mde,
-                se.rbc = se.rbc,
+                se.rbc = se.rbc / sqrt(ntilde),
+                scale.rbc = se.rbc,
                 sampsi.r = ntilde.r,
                 sampsi.l = ntilde.l,
                 samph.r = hnew.r,
@@ -426,7 +390,8 @@ rdmde <- function(data = NULL,
                 alpha = alpha,
                 beta = beta,
                 mde.conv = mde.conv,
-                se.conv = se.conv)
+                se.conv = se.conv / sqrt(ntilde),
+                scale.conv = se.conv)
 
   output$.display <- list(N.disp = N.disp,
                           bwselect = bwselect,
@@ -454,6 +419,7 @@ rdmde <- function(data = NULL,
                           beta.list = beta.list,
                           mde.rbc.list = mde.rbc.list,
                           mde.conv.list = mde.conv.list)
+  if (!is.null(cluster)) output$n.clusters <- length(unique(cluster))
   output$call <- match.call()
   class(output) <- "rdmde"
 

@@ -3,8 +3,10 @@
 
 import numpy as np
 from scipy.stats import norm
-from rdrobust import rdrobust
-from rdpower._utils import as_1d_array, as_y_r, current_vce, subset_sample
+from rdpower._utils import (
+    as_1d_array, check_design, check_scalar, current_vce, estimation_sample,
+    fit_rd, side_counts, variance_constants,
+)
 from rdpower.rdpower_fun import rdpower_powerNR_mde
 
 def rdmde(data=None,
@@ -70,9 +72,9 @@ def rdmde(data=None,
         all: bool, optional (default=False)
             Also displays the conventional MDE.
         bias: tuple, optional
-            Sets bias to the left and right of the cutoff. If not specified, the biases are estimated using rdrobust.
+            Left and right bias constants, estimated by rdrobust by default. Keep both signs. Conventional inference subtracts the bandwidth-adjusted left contribution from the right contribution.
         variance: tuple, optional
-            Sets variance to the left and right of the cutoff. Both methods use the supplied pair. Otherwise, rdrobust estimates separate robust bias-corrected and conventional variances.
+            Sets variance to the left and right of the cutoff. Both methods use the supplied constants in the units of the target estimand. Otherwise, rdrobust estimates separate robust bias-corrected and conventional variances.
         init_cond: float, optional
             Sets the initial condition for the Newton-Raphson algorithm that finds the MDE. Default is 0.2 times the standard deviation of the outcome below the cutoff.
         covs: numpy array or pandas DataFrame, optional
@@ -112,7 +114,7 @@ def rdmde(data=None,
         level: float, optional
             Sets the confidence level for confidence intervals.
         weights: numpy array or pandas Series, optional
-            The variable used for optional weighting of the estimation procedure. The unit-specific weights multiply the kernel function.
+            The variable used for optional weighting of the estimation procedure. Estimation and planning use complete cases with positive weights after subsetting.
         masspoints: bool, optional
             Checks and controls for repeated observations in the running variable.
         bwcheck: int, optional
@@ -154,7 +156,12 @@ def rdmde(data=None,
         mde_conv: float
             Nonnegative effect threshold on the increasing branch of the conventional power curve, accounting for bias. Table entries outside the valid power range are NaN.
         se_conv: float
-            Conventional standard error.
+            Conventional standard error for the planned design.
+        scale_rbc, scale_conv: float
+            Corresponding standard errors multiplied by the square root of the implied total sample size.
+            Earlier versions returned these scales in the standard error fields.
+        n_clusters: int
+            Distinct IDs in the eligible sample when clustering is used. Planning counts shared IDs once per side.
 
     Example:
         # Toy dataset
@@ -170,32 +177,24 @@ def rdmde(data=None,
     # Options, default values, and error checking
     #################################################################
     
-    if not 0 < alpha < beta < 1:
+    counts = check_design(alpha, cutoff, p, deriv, scalepar, samph, data, nsamples, cluster)
+    p, deriv = int(p), int(deriv)
+    check_scalar("beta", beta)
+    if not alpha < beta < 1:
         raise ValueError("Require 0 < alpha < beta < 1")
+    if init_cond is not None:
+        check_scalar("init_cond", init_cond)
+    if data is None:
+        if bias is None or variance is None or samph is None or init_cond is None:
+            raise ValueError("incomplete design for calculation without data")
+        nminus, n_hnew_l, nplus, n_hnew_r = counts
+    else:
+        Y, R, cluster, covs, fuzzy, weights = estimation_sample(
+            data, cutoff, subset, cluster, covs, fuzzy, weights)
+        nminus, nplus = side_counts(R, cutoff, cluster)
+        if cluster is not None:
+            n_clusters = len(set(cluster))
 
-    if data is not None:
-        Y, R = as_y_r(data)
-        Y_rd, R_rd, cluster_rd = Y, R, cluster
-        Y, R, cluster = subset_sample(Y, R, cluster, subset)
-    
-    if nsamples is not None:
-        if data is not None:
-            print('nsamples ignored when data is specified')
-        else:
-            if bias is None or variance is None or samph is None or init_cond is None:
-                raise ValueError('Not enough information to calculate power without data')
-            if len(nsamples) != 4:
-                raise ValueError('Incorrect number of arguments in nsamples')
-            else:
-                if sum(np.mod(nsamples, 1)) != 0:
-                    raise ValueError('Sample sizes in nsamples have to be integers')
-                if min(nsamples) <= 0:
-                    raise ValueError('Sample sizes in nsamples have to be >0')
-                nminus = nsamples[0]
-                n_hnew_l = nsamples[1]
-                nplus = nsamples[2]
-                n_hnew_r = nsamples[3]
-    
     if sampsi is not None:
         sampsi = as_1d_array(sampsi)
         if np.any(sampsi % 1 != 0):
@@ -253,10 +252,10 @@ def rdmde(data=None,
     if data is not None:
         fit = bias is None or variance is None or samph is None
         if fit:
-            aux = rdrobust(Y_rd, R_rd, c=cutoff, all=True, covs=covs, covs_drop=covs_drop, deriv=deriv, p=p, q=q, h=h, b=b,
-                           rho=rho, cluster=cluster_rd, kernel=kernel, bwselect=bwselect, vce=vce, nnmatch=nnmatch,
+            aux = fit_rd(Y, R, c=cutoff, all=True, covs=covs, covs_drop=covs_drop, deriv=deriv, p=p, q=q, h=h, b=b,
+                           rho=rho, cluster=cluster, kernel=kernel, bwselect=bwselect, vce=vce, nnmatch=nnmatch,
                            scalepar=scalepar, scaleregul=scaleregul, sharpbw=sharpbw, fuzzy=fuzzy, level=level,
-                           weights=weights, subset=subset, masspoints=masspoints, bwcheck=bwcheck,
+                           weights=weights, masspoints=masspoints, bwcheck=bwcheck,
                            bwrestrict=bwrestrict, stdvars=stdvars)
             h_aux = aux.bws.values
             h_l = h_aux[0, 0]
@@ -268,45 +267,18 @@ def rdmde(data=None,
                 bias_r = bias[1] / (h_r ** (1 + p - deriv))
     
             if variance is None:
-                VL_CL = aux.V_cl_l
-                VR_CL = aux.V_cl_r
-                VL_RB = aux.V_rb_l
-                VR_RB = aux.V_rb_r
-    
-                if cluster is not None:
-                    N = len(np.unique(cluster[~np.isnan(Y) & ~np.isnan(R)]))
-                else:
-                    N = np.sum(~np.isnan(Y) & ~np.isnan(R))
-                pos = deriv
-                Vl_cl = N * (h_l ** (1 + 2 * deriv)) * VL_CL[pos, pos]
-                Vr_cl = N * (h_r ** (1 + 2 * deriv)) * VR_CL[pos, pos]
-                Vl_rb = N * (h_l ** (1 + 2 * deriv)) * VL_RB[pos, pos]
-                Vr_rb = N * (h_r ** (1 + 2 * deriv)) * VR_RB[pos, pos]
-    
-        ## Set default new bandwidth
-    
+                Vl_rb, Vr_rb, Vl_cl, Vr_cl = variance_constants(
+                    aux, nminus + nplus, h_l, h_r, deriv, scalepar)
+
         if samph is None:
             hnew_l = h_l
             hnew_r = h_r
-    
-        ## Calculate sample sizes
-    
-        if cluster is not None:
-            N = len(np.unique(cluster[(~np.isnan(Y)) & (~np.isnan(R))]))
-            nplus = len(np.unique(cluster[(R >= cutoff) & (~np.isnan(Y)) & (~np.isnan(R))]))
-            nminus = len(np.unique(cluster[(R < cutoff) & (~np.isnan(Y)) & (~np.isnan(R))]))
-            n_hnew_r = len(np.unique(cluster[(R >= cutoff) & (R <= cutoff + hnew_r) & (~np.isnan(Y)) & (~np.isnan(R))]))
-            n_hnew_l = len(np.unique(cluster[(R < cutoff) & (R >= cutoff - hnew_l) & (~np.isnan(Y)) & (~np.isnan(R))]))
-        else:
-            N = np.sum(~np.isnan(Y) & ~np.isnan(R))
-            nplus = np.sum((R >= cutoff) & (~np.isnan(Y)) & (~np.isnan(R)))
-            nminus = np.sum((R < cutoff) & (~np.isnan(Y)) & (~np.isnan(R)))
-            n_hnew_r = np.sum((R >= cutoff) & (R <= cutoff + hnew_r) & (~np.isnan(Y)) & (~np.isnan(R)))
-            n_hnew_l = np.sum((R < cutoff) & (R >= cutoff - hnew_l) & (~np.isnan(Y)) & (~np.isnan(R)))
-    
+        n_hnew_l, n_hnew_r = side_counts(R, cutoff, cluster, hnew_l, hnew_r)
+        if min(n_hnew_l, n_hnew_r) == 0:
+            raise ValueError("sampling window must contain observations on both sides")
     if sampsi is None:
-        ntilde_l = n_hnew_l
-        ntilde_r = n_hnew_r
+        ntilde_l, ntilde_r = n_hnew_l, n_hnew_r
+
     ntilde = nplus * (ntilde_r / n_hnew_r) + nminus * (ntilde_l / n_hnew_l)
 
     #################################################################
@@ -327,7 +299,7 @@ def rdmde(data=None,
 
     ## Bias adjustment
 
-    bias = bias_r * hnew_r ** (1 + p - deriv) + bias_l * hnew_l ** (1 + p - deriv)
+    bias = bias_r * hnew_r ** (1 + p - deriv) - bias_l * hnew_l ** (1 + p - deriv)
 
     #################################################################
     # MDE calculation
@@ -336,14 +308,14 @@ def rdmde(data=None,
     ## Set initial condition for Newton-Raphson
 
     if init_cond is None:
-        sd0 = np.nanstd(Y[R < cutoff])
+        sd0 = np.std(Y[R < cutoff], ddof=1) if np.sum(R < cutoff) > 1 else 0
         tau0 = 0.2 * sd0
     else:
         tau0 = init_cond
 
     print('Calculating MDE...', end="")
 
-    z = norm.ppf(1 - alpha / 2)
+    z = norm.isf(alpha / 2)
     # The conventional power function depends on tau + bias. Transform
     # the positive root back to the treatment-effect scale.
     def effect(target, scale, adjustment=0):
@@ -369,28 +341,15 @@ def rdmde(data=None,
 
         # Left panel
 
-        nplus_disp = np.sum((R >= cutoff) & (~np.isnan(Y)) & (~np.isnan(R)))
-        nminus_disp = np.sum((R < cutoff) & (~np.isnan(Y)) & (~np.isnan(R)))
-
-        if h is None or not fit:
-            hl = hnew_l
-            hr = hnew_r
-        else:
-            hl = h_l
-            hr = h_r
-
-        nhr_disp = np.sum((R >= cutoff) & (R <= cutoff + hr) & (~np.isnan(Y)) & (~np.isnan(R)))
-        nhl_disp = np.sum((R < cutoff) & (R >= cutoff - hl) & (~np.isnan(Y)) & (~np.isnan(R)))
-
+        nminus_disp, nplus_disp = side_counts(R, cutoff, None)
+        hl, hr = (h_l, h_r) if fit else (hnew_l, hnew_r)
+        nhl_disp, nhr_disp = side_counts(R, cutoff, None, hl, hr)
         if cluster is not None:
-            gplus = len(np.unique(cluster[(R >= cutoff) & (~np.isnan(Y)) & (~np.isnan(R))]))
-            gminus = len(np.unique(cluster[(R < cutoff) & (~np.isnan(Y)) & (~np.isnan(R))]))
-            gplus_h_r = len(np.unique(cluster[(R >= cutoff) & (R <= cutoff + hr) & (~np.isnan(Y)) & (~np.isnan(R))]))
-            gminus_h_l = len(np.unique(cluster[(R < cutoff) & (R >= cutoff - hl) & (~np.isnan(Y)) & (~np.isnan(R))]))
+            gminus, gplus = nminus, nplus
+            gminus_h_l, gplus_h_r = side_counts(R, cutoff, cluster, hl, hr)
 
         # Right panel
-
-        N_disp = np.sum(~np.isnan(Y) & ~np.isnan(R))
+        N_disp = len(Y)
 
         if not fit:
             bwselect = np.nan
@@ -405,9 +364,6 @@ def rdmde(data=None,
 
         # Left panel
 
-        if cluster is not None:
-            gplus = np.nan
-            gminus = np.nan
         nplus_disp = np.nan
         nminus_disp = np.nan
         nhr_disp = np.nan
@@ -446,6 +402,7 @@ def rdmde(data=None,
 
     text_aux = "New sample"
     if cluster is not None:
+        print(f"Distinct clusters = {n_clusters} (shared IDs count once per side for planning)")
         print(f"{'Number of clusters':20}{gminus:16}{gplus:16}")
         print(f"{'Eff. # of clusters':20}{gminus_h_l:16}{gplus_h_r:16}")
         text_aux = "New cluster sample"
@@ -473,7 +430,8 @@ def rdmde(data=None,
 
     output = {
         'mde': mde,
-        'se_rbc': se_rbc,
+        'se_rbc': se_rbc / np.sqrt(ntilde),
+        'scale_rbc': se_rbc,
         'sampsi_r': ntilde_r,
         'sampsi_l': ntilde_l,
         'samph_r': hnew_r,
@@ -493,7 +451,10 @@ def rdmde(data=None,
     if all:
         output.update({
             'mde_conv': mde_conv,
-            'se_conv': se_conv
+            'se_conv': se_conv / np.sqrt(ntilde),
+            'scale_conv': se_conv
         })
 
+    if cluster is not None:
+        output["n_clusters"] = n_clusters
     return output

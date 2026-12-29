@@ -3,6 +3,7 @@
 
 import numpy as np
 from scipy.stats import norm
+from ._utils import design_ceiling
 
 _EPS = np.finfo(float).eps
 _MIN_DERIVATIVE = 1e-5
@@ -60,12 +61,12 @@ def rdpower_powerNR(x0, tau, stilde, z, beta):
             break
         check = rdpower_powerfun(x1, tau, stilde, z)
         if abs(check - beta) <= _EPS:
-            return {'m': np.ceil(x1), 'iter': iteration, 'powercheck': check}
+            return {'m': design_ceiling(x1), 'iter': iteration, 'powercheck': check}
         x0 = x1
 
     # Tiny effects can make every sample-size derivative nearly zero.
     root = rdpower_powerNR_mde(1, z, 1, z, beta)
-    m = max(2, np.ceil((root['mde'] * stilde / tau) ** 2))
+    m = max(2, design_ceiling((root['mde'] * stilde / tau) ** 2))
     return {'m': m, 'iter': iteration + root['iter'], 'powercheck': root['powercheck']}
 
 

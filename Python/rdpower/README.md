@@ -12,6 +12,23 @@ Website: [https://rdpackages.github.io/](https://rdpackages.github.io/).
 
 Source code: [https://github.com/rdpackages/rdpower](https://github.com/rdpackages/rdpower).
 
+## Interpreting planning results
+
+Supply bias constants in left, right order with their original signs. The
+conventional calculation subtracts the left contribution from the right after
+adjusting each for its bandwidth. This correction can change conventional
+results from the published illustration.
+
+Estimation and planning use the same complete cases with positive weights.
+Under clustering, a shared ID counts once on each side for planning. The
+distinct count in the eligible sample is reported separately as `n_clusters`.
+
+In `rdmde`, `se_rbc` and `se_conv` now report design standard errors. Use
+`scale_rbc` and `scale_conv` for the previous unnormalized values. Conventional
+fields require `all=True`. For second and higher derivatives, use a recent
+version of `rdrobust`. Version 2.0.0 fails on these fits. The cross-language
+checks use the source of 2.1.4.
+
 ## Authors
 
 Matias D. Cattaneo (<matias.d.cattaneo@gmail.com>)

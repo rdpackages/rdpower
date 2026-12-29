@@ -5,8 +5,10 @@ import numpy as np
 from scipy.stats import norm
 import matplotlib.pyplot as plt
 import math
-from rdrobust import rdrobust
-from rdpower._utils import as_1d_array, as_y_r, current_vce, subset_sample, two_sided_power
+from rdpower._utils import (
+    as_1d_array, check_design, check_scalar, current_vce, estimation_sample,
+    fit_rd, side_counts, variance_constants, default_effect, graph_limits, two_sided_power, design_ceiling,
+)
 from rdpower.rdpower_fun import rdpower_powerNR
 
 def rdsampsi(data=None,
@@ -60,10 +62,10 @@ def rdsampsi(data=None,
         nsamples: sets the total sample size to the left, sample size to the left inside the bandwidth, total sample size to the right, and sample size to the right of the cutoff inside the bandwidth to calculate the variance when the running variable is not specified. When not specified, the values are calculated using the running variable.
         samph: sets the bandwidths at each side of the cutoff for power calculation. The first number is the bandwidth to the left of the cutoff, and the second number is the bandwidth to the right. Default values are the bandwidths used by rdrobust.
         all: displays the power using the conventional variance estimator, in addition to the robust bias-corrected one.
-        bias: set bias to the left and right of the cutoff. If not specified, the biases are estimated using rdrobust.
-        variance: set variance to the left and right of the cutoff. Both methods use the supplied pair. Otherwise, rdrobust estimates separate robust bias-corrected and conventional variances.
+        bias: Left and right bias constants, estimated by rdrobust by default. Keep both signs. Conventional inference subtracts the bandwidth-adjusted left contribution from the right contribution.
+        variance: set variance to the left and right of the cutoff. Both methods use the supplied constants in the units of the target estimand. Otherwise, rdrobust estimates separate robust bias-corrected and conventional variances.
         nratio: specifies the proportion of treated units in the window. Default is the ratio of the standard deviation of the treated to the sum of the standard deviations for treated and controls.
-        init_cond: sets the initial condition for the Newton-Raphson algorithm that finds the sample size. Default is the number of observations in the sample with non-missing values of the outcome and running variable.
+        init_cond: sets the initial condition for the Newton-Raphson algorithm that finds the sample size. Default is the number of eligible observations.
         plot: plots the power function using the conventional and robust bias-corrected standard errors from rdrobust.
         graph_range: range of the plot.
         covs: option for rdrobust(): specifies additional covariates to be used for estimation and inference.
@@ -84,7 +86,7 @@ def rdsampsi(data=None,
         sharpbw: option for rdrobust(): uses sharp RD bandwidth selection for fuzzy RD estimation.
         fuzzy: option for rdrobust(): specifies the treatment status variable used to implement fuzzy RD estimation.
         level: option for rdrobust(): sets the confidence level for confidence intervals.
-        weights: option for rdrobust(): is the variable used for optional weighting of the estimation procedure. The unit-specific weights multiply the kernel function.
+        weights: option for rdrobust(): is the variable used for optional weighting of the estimation procedure. Estimation and planning use complete cases with positive weights after subsetting.
         masspoints: option for rdrobust(): checks and controls for repeated observations in the running variable.
         bwcheck: option for rdrobust(): if a positive integer is provided, the preliminary bandwidth used in the calculations is enlarged so that at least bwcheck unique observations are used.
         bwrestrict: option for rdrobust(): if True, computed bandwidths are restricted to lie within the range of x. Default is True.
@@ -95,20 +97,18 @@ def rdsampsi(data=None,
         alpha: significance level
         beta: desired power
         tau: treatment effect under alternative hypothesis
-        sampsi_h_tot: total number of observations inside the window
-        sampsi_h_r: number of observations inside the window to the right of the cutoff
-        sampsi_h_l: number of observations inside the window to the left of the cutoff
-        N_r: Total sample size to the right of the cutoff
-        N_l: Total sample size to the left of the cutoff
-        samph_r: bandwidth to the right of the cutoff
-        samph_l: bandwidth to the left of the cutoff
-        var_r: Robust bias-corrected variance to the right of the cutoff
-        Var_l: Robust bias-corrected variance to the left of the cutoff
-        sampsi_h_tot_cl: implied total number of observations inside the window using conventional s.e.
-        sampsi_h_r_cl: number of observations inside the window to the right of the cutoff using conventional s.e.
-        sampsi_h_l_cl: number of observations inside the window to the left of the cutoff using conventional s.e.
-        no_iter: number of iterations until convergence of the Newton-Raphson algorithm
-        init_cond: initial condition of the Newton-Raphson algorithm
+        sampsi.h.tot, sampsi.h.l, sampsi.h.r: required window counts, total and by side
+        sampsi.tot: required full sample size
+        N.l, N.r: eligible counts on the left and right
+        Nh.l, Nh.r: counts inside the sampling window
+        n_clusters: Distinct IDs in the eligible sample when clustering is used. Planning counts shared IDs once per side.
+        samph.l, samph.r: sampling bandwidths
+        bias.l, bias.r: side-specific bias constants
+        var.l, var.r: robust bias-corrected variance constants
+        init.cond: starting sample size for inversion
+        no.iter: number of iterations for the robust sample size
+        With all=True, the corresponding conventional sample sizes and variance
+        constants have the suffix .cl. Size distortion is null rejection probability minus alpha.
 
     Example:
         X = np.random.normal(size=(1000, 2))
@@ -126,29 +126,25 @@ def rdsampsi(data=None,
     # Options, default values, and error checking
     #################################################################
 
-    if not 0 < alpha < beta < 1:
+    counts = check_design(alpha, cutoff, p, deriv, scalepar, samph, data, nsamples, cluster)
+    p, deriv = int(p), int(deriv)
+    check_scalar("beta", beta)
+    if not alpha < beta < 1:
         raise ValueError("Require 0 < alpha < beta < 1")
-
-    if data is not None:
-        Y, R = as_y_r(data)
-        Y_rd, R_rd, cluster_rd = Y, R, cluster
-        Y, R, cluster = subset_sample(Y, R, cluster, subset)
-
-    if nsamples is not None:
-        if data is not None:
-            print('nsamples ignored when data is specified')
-        else:
-            if len(nsamples) != 4:
-                raise ValueError('Insufficient arguments in nsamples')
-            else:
-                if any([ns % 1 != 0 for ns in nsamples]):
-                    raise ValueError('Sample sizes in nsamples have to be integers')
-                if min(nsamples) <= 0:
-                    raise ValueError('Sample sizes in nsamples have to be > 0')
-                nminus = nsamples[0]
-                n_hnew_l = nsamples[1]
-                nplus = nsamples[2]
-                n_hnew_r = nsamples[3]
+    if init_cond is not None:
+        check_scalar("init_cond", init_cond)
+    if tau is not None:
+        check_scalar("tau", tau)
+    if data is None:
+        if bias is None or variance is None or samph is None or init_cond is None or tau is None:
+            raise ValueError("incomplete design for calculation without data")
+        nminus, n_hnew_l, nplus, n_hnew_r = counts
+    else:
+        Y, R, cluster, covs, fuzzy, weights = estimation_sample(
+            data, cutoff, subset, cluster, covs, fuzzy, weights)
+        nminus, nplus = side_counts(R, cutoff, cluster)
+        if cluster is not None:
+            n_clusters = len(set(cluster))
 
     if samph is not None:
         samph = as_1d_array(samph)
@@ -171,8 +167,6 @@ def rdsampsi(data=None,
         else:
             raise ValueError('bias incorrectly specified')
 
-    vl_cl = None
-    vr_cl = None
     if variance is not None:
         variance = as_1d_array(variance)
         if min(variance) <= 0:
@@ -184,14 +178,13 @@ def rdsampsi(data=None,
             vr = variance[1]
         else:
             raise ValueError('variance incorrectly specified')
-        if data is None:
-            vl_cl = vl
-            vr_cl = vr
+        vl_cl, vr_cl = vl, vr
 
     if variance is not None and samph is None:
         raise ValueError('Need to set samph when variance is specified')
 
     if nratio is not None:
+        check_scalar("nratio", nratio)
         nratio_cl = nratio
         if nratio >= 1 or nratio <= 0:
             raise ValueError('nratio has to be in (0, 1)')
@@ -207,10 +200,10 @@ def rdsampsi(data=None,
     if data is not None:
         fit = bias is None or variance is None
         if fit:
-            aux = rdrobust(Y_rd, R_rd, c=cutoff, all=True, covs=covs, covs_drop=covs_drop, deriv=deriv, p=p, q=q, h=h, b=b,
-                                    rho=rho, kernel=kernel, bwselect=bwselect, vce=vce, cluster=cluster_rd,
+            aux = fit_rd(Y, R, c=cutoff, all=True, covs=covs, covs_drop=covs_drop, deriv=deriv, p=p, q=q, h=h, b=b,
+                                    rho=rho, kernel=kernel, bwselect=bwselect, vce=vce, cluster=cluster,
                                     nnmatch=nnmatch, scalepar=scalepar, scaleregul=scaleregul, sharpbw=sharpbw,
-                                    fuzzy=fuzzy, level=level, weights=weights, subset=subset, masspoints=masspoints,
+                                    fuzzy=fuzzy, level=level, weights=weights, masspoints=masspoints,
                                     bwcheck=bwcheck, bwrestrict=bwrestrict, stdvars=stdvars)
             
             h_aux = aux.bws.values
@@ -223,32 +216,19 @@ def rdsampsi(data=None,
                 bias_r = bias[1] / (h_r ** (1 + p - deriv))
             
             if variance is None:
-                VL_CL = aux.V_cl_l
-                VR_CL = aux.V_cl_r
-                VL_RB = aux.V_rb_l
-                VR_RB = aux.V_rb_r
-
-                if cluster is not None:
-                    N = len(np.unique(cluster[~np.isnan(Y) & ~np.isnan(R)]))
-                else:
-                    N = np.sum(~np.isnan(Y) & ~np.isnan(R))
-
-                pos = deriv
-                vl = N * (h_l ** (1 + 2 * deriv)) * VL_RB[pos, pos]
-                vr = N * (h_r ** (1 + 2 * deriv)) * VR_RB[pos, pos]
-                vl_cl = N * (h_l ** (1 + 2 * deriv)) * VL_CL[pos, pos]
-                vr_cl = N * (h_r ** (1 + 2 * deriv)) * VR_CL[pos, pos]
+                vl, vr, vl_cl, vr_cl = variance_constants(
+                    aux, nminus + nplus, h_l, h_r, deriv, scalepar)
 
         if samph is None:
             hnew_l = h_l
             hnew_r = h_r
+        n_hnew_l, n_hnew_r = side_counts(R, cutoff, cluster, hnew_l, hnew_r)
+        if min(n_hnew_l, n_hnew_r) == 0:
+            raise ValueError("sampling window must contain observations on both sides")
+        if tau is None:
+            tau = default_effect(Y, R, cutoff, hnew_l)
 
-        if vl_cl is None or vr_cl is None:
-            vl_cl = vl
-            vr_cl = vr
-
-    # Bias adjustment
-    bias = bias_r * hnew_r ** (1 + p - deriv) + bias_l * hnew_l ** (1 + p - deriv)
+    bias = bias_r * hnew_r ** (1 + p - deriv) - bias_l * hnew_l ** (1 + p - deriv)
 
     # Variance adjustment
     V_rbc = vl / (hnew_l ** (1 + 2 * deriv)) + vr / (hnew_r ** (1 + 2 * deriv))
@@ -262,18 +242,12 @@ def rdsampsi(data=None,
 
     # Critical value
 
-    z = norm.ppf(1-alpha/2)
+    z = norm.isf(alpha / 2)
 
     # Set default value of tau
 
-    if tau is None:
-        sd0 = np.nanstd(Y[(R >= cutoff - hnew_l) & (R < cutoff)])
-        tau = 0.5 * sd0
-
-     # Set initial value for Newton-Raphson
-
     if init_cond is None:
-        init_cond = np.sum(~np.isnan(Y) & ~np.isnan(R))
+        init_cond = len(Y)
 
     # Find m
 
@@ -292,32 +266,18 @@ def rdsampsi(data=None,
         nratio = math.sqrt(vr) / (math.sqrt(vr) + math.sqrt(vl))
         nratio_cl = math.sqrt(vr_cl) / (math.sqrt(vr_cl) + math.sqrt(vl_cl))
 
-    if data is not None:
-        if cluster is not None:
-            N = len(np.unique(cluster[~np.isnan(Y) & ~np.isnan(R)]))
-            nplus = len(np.unique(cluster[(R >= cutoff) & (~np.isnan(Y)) & (~np.isnan(R))]))
-            nminus = len(np.unique(cluster[(R < cutoff) & (~np.isnan(Y)) & (~np.isnan(R))]))
-            n_hnew_r = len(np.unique(cluster[(R >= cutoff) & (R <= cutoff + hnew_r) & (~np.isnan(Y)) & (~np.isnan(R))]))
-            n_hnew_l = len(np.unique(cluster[(R < cutoff) & (R >= cutoff - hnew_l) & (~np.isnan(Y)) & (~np.isnan(R))]))
-        else:
-            N = np.sum(~np.isnan(Y) & ~np.isnan(R))
-            nplus = np.sum((R >= cutoff) & (~np.isnan(Y)) & (~np.isnan(R)))
-            nminus = np.sum((R < cutoff) & (~np.isnan(Y)) & (~np.isnan(R)))
-            n_hnew_r = np.sum((R >= cutoff) & (R <= cutoff + hnew_r) & (~np.isnan(Y)) & (~np.isnan(R)))
-            n_hnew_l = np.sum((R < cutoff) & (R >= cutoff - hnew_l) & (~np.isnan(Y)) & (~np.isnan(R)))
-
     denom = nratio * nplus / n_hnew_r + (1 - nratio) * nminus / n_hnew_l
     denom_cl = nratio_cl * nplus / n_hnew_r + (1 - nratio_cl) * nminus / n_hnew_l
 
     M = m / denom
-    Mr = np.ceil(M * nratio)
-    Ml = np.ceil(M * (1 - nratio))
+    Mr = design_ceiling(M * nratio)
+    Ml = design_ceiling(M * (1 - nratio))
     M = Ml + Mr
 
     if all:
         M_cl = m_cl / denom_cl
-        Mr_cl = np.ceil(M_cl * nratio_cl)
-        Ml_cl = np.ceil(M_cl * (1 - nratio_cl))
+        Mr_cl = design_ceiling(M_cl * nratio_cl)
+        Ml_cl = design_ceiling(M_cl * (1 - nratio_cl))
         M_cl = Ml_cl + Mr_cl
 
     #################################################################
@@ -328,28 +288,15 @@ def rdsampsi(data=None,
 
         # Left panel
 
-        nplus_disp = np.sum((R >= cutoff) & (~np.isnan(Y)) & (~np.isnan(R)))
-        nminus_disp = np.sum((R < cutoff) & (~np.isnan(Y)) & (~np.isnan(R)))
-
-        if h is None or not fit:
-            hl = hnew_l
-            hr = hnew_r
-        else:
-            hl = h_l
-            hr = h_r
-
-        n_hnew_r_disp = np.sum((R >= cutoff) & (R <= cutoff + hr) & (~np.isnan(Y)) & (~np.isnan(R)))
-        n_hnew_l_disp = np.sum((R < cutoff) & (R >= cutoff - hl) & (~np.isnan(Y)) & (~np.isnan(R)))
-
+        nminus_disp, nplus_disp = side_counts(R, cutoff, None)
+        hl, hr = (h_l, h_r) if fit else (hnew_l, hnew_r)
+        n_hnew_l_disp, n_hnew_r_disp = side_counts(R, cutoff, None, hl, hr)
         if cluster is not None:
-            gplus = len(np.unique(cluster[(R >= cutoff) & (~np.isnan(Y)) & (~np.isnan(R))]))
-            gminus = len(np.unique(cluster[(R < cutoff) & (~np.isnan(Y)) & (~np.isnan(R))]))
-            gplus_h_r = len(np.unique(cluster[(R >= cutoff) & (R <= cutoff + hr) & (~np.isnan(Y)) & (~np.isnan(R))]))
-            gminus_h_l = len(np.unique(cluster[(R < cutoff) & (R >= cutoff - hl) & (~np.isnan(Y)) & (~np.isnan(R))]))
+            gminus, gplus = nminus, nplus
+            gminus_h_l, gplus_h_r = side_counts(R, cutoff, cluster, hl, hr)
 
         # Right panel
-        
-        N_disp = np.sum(~np.isnan(Y) & ~np.isnan(R))
+        N_disp = len(Y)
 
         if fit:
             bwselect = aux.bwselect
@@ -386,7 +333,7 @@ def rdsampsi(data=None,
 
     if all:
         se_cl_aux = stilde_cl / np.sqrt(m_cl)
-        size_dist = 1 - norm.cdf(bias / se_cl_aux + z) + norm.cdf(bias / se_cl_aux - z)
+        size_dist = 0.0 if bias == 0 else np.maximum(0.0, two_sided_power(bias, se_cl_aux, z) - alpha)
 
     #################################################################
     # Output
@@ -424,6 +371,7 @@ def rdsampsi(data=None,
 
     text_aux = "New sample"
     if cluster is not None:
+        print(f"Distinct clusters = {n_clusters} (shared IDs count once per side for planning)")
         print(f'{format("Number of clusters", "22")} '
             f'{format(str(gminus), "16")} '
             f'{format(str(gplus), "16")}')
@@ -440,7 +388,7 @@ def rdsampsi(data=None,
     print('='*89)
     if cluster is not None:
         print(f'{format("", "28")} '
-            f'{format("Number of clusters in window", "35")} '
+            f'{format("Cluster counts by side in window", "35")} '
             f'{format("Proportion", "15")}')
     else:
         print(f'{format("", "33")} '
@@ -472,25 +420,23 @@ def rdsampsi(data=None,
     #################################################################
 
     if plot:
-        N_plot = np.sum(~np.isnan(Y) & ~np.isnan(R))
-        left = 0
-        right = N_plot
-        if graph_range is not None:
-            left = graph_range[0]
-            right = graph_range[1]
+        left, right = graph_limits(graph_range, 0, nminus + nplus)
+        if left < 0:
+            raise ValueError("sample sizes must be nonnegative")
+        x_grid = np.linspace(left, right, 501)
 
         def power_func(x):
             return two_sided_power(np.sqrt(x * denom) * tau, stilde, z)
 
-        plt.plot(np.arange(left, right+1), power_func(np.arange(left, right+1)))
+        plt.plot(x_grid, power_func(x_grid))
         plt.xlabel('total sample size in window')
         plt.ylabel('power')
         plt.xlim(left, right)
         plt.title('Power function')
-        plt.axvline(x=M, linestyle='dashed', color='gray')
+        if np.isfinite(M):
+            plt.axvline(x=M, linestyle='dashed', color='gray')
         plt.axhline(y=beta, linestyle='dashed', color='gray')
         if all:
-            x_grid = np.arange(left, right+1)
             power_conv_grid = two_sided_power(np.sqrt(x_grid * denom_cl) * (tau + bias), stilde_cl, z)
             plt.plot(x_grid, power_conv_grid, label='conventional')
             plt.legend(loc='lower left')
@@ -531,4 +477,6 @@ def rdsampsi(data=None,
             'var.l.cl': vl_cl
         })
 
+    if cluster is not None:
+        output["n_clusters"] = n_clusters
     return output

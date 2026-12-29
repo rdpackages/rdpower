@@ -7,6 +7,24 @@ The package `rdpower` implements power, sample size, and minimum detectable effe
 - `rdmde`: minimum detectable effect calculations.
 
 
+## Interpreting planning results
+
+Supply bias constants in left, right order with their original signs. The
+conventional calculation subtracts the left contribution from the right after
+adjusting each for its bandwidth. This correction can change conventional
+results from the published illustration.
+
+Estimation and planning use the same complete cases with positive weights.
+Under clustering, a shared ID counts once on each side for planning. The
+distinct count in the eligible sample is reported separately as `n.clusters`
+in R and `n_clusters` in Python and Stata. Projecting the number of distinct
+clusters required would need an assumption about overlap across sides.
+
+In `rdmde`, the standard error fields now report design standard errors.
+The previous unnormalized values are available as `scale.rbc` and `scale.conv`
+in R, and `scale_rbc` and `scale_conv` in Python and Stata. The conventional
+fields require `all` in Python and Stata.
+
 ## Python Implementation
 
 To install/update in Python type:

@@ -60,13 +60,13 @@ rdsampsi(
 
 \item{nsamples}{sets the total sample size to the left, sample size to the left inside the bandwidth, total sample size to the right and sample size to the right of the cutoff inside the bandwidth to calculate the variance when the running variable is not specified. When not specified, the values are calculated using the running variable.}
 
-\item{bias}{set bias to the left and right of the cutoff. If not specified, the biases are estimated using \code{rdrobust}.}
+\item{bias}{left and right bias constants in that order, estimated by \code{rdrobust} by default. Keep both signs. Conventional inference subtracts the bandwidth-adjusted left contribution from the right contribution.}
 
-\item{variance}{sets the left and right variance constants for both methods. By default, \code{rdrobust} estimates separate robust bias-corrected and conventional variances.}
+\item{variance}{sets the left and right variance constants for both methods in the units of the target estimand. Only estimated variances are adjusted for derivative order and scaling. By default, \code{rdrobust} estimates separate robust bias-corrected and conventional variances.}
 
 \item{nratio}{specifies the proportion of treated units in the window. Default is the ratio of the standard deviation of the treated to the sum of the standard deviations for treated and controls.}
 
-\item{init.cond}{sets the initial condition for the Newton-Raphson algorithm that finds the sample size.  Default is the number of observations in the sample with non-missing values of the outcome and running variable.}
+\item{init.cond}{sets the initial condition for the Newton-Raphson algorithm that finds the sample size.  Default is the number of eligible observations.}
 
 \item{plot}{plots the power function using the conventional and robust bias corrected standard errors from \code{rdrobust}.}
 
@@ -94,7 +94,7 @@ rdsampsi(
 
 \item{vce}{option for \code{rdrobust()}: specifies the variance-covariance estimator. Current options are \code{nn}, \code{hc0}, \code{hc1}, \code{hc2}, \code{hc3}, and, with \code{cluster} specified, \code{cr1}, \code{cr2}, and \code{cr3}.}
 
-\item{cluster}{option for \code{rdrobust()}: indicates the cluster ID variable used for cluster-robust variance estimation.}
+\item{cluster}{cluster IDs for cluster-robust inference. Planning counts an ID once per side where observed. A shared ID contributes twice to planning totals.}
 
 \item{nnmatch}{option for \code{rdrobust()}: minimum number of neighbors for \code{vce=nn}. Default is \code{nnmatch=3}.}
 
@@ -108,7 +108,7 @@ rdsampsi(
 
 \item{level}{option for \code{rdrobust()}: sets the confidence level for confidence intervals.}
 
-\item{weights}{option for \code{rdrobust()}: is the variable used for optional weighting of the estimation procedure. The unit-specific weights multiply the kernel function.}
+\item{weights}{option for \code{rdrobust()}: is the variable used for optional weighting of the estimation procedure. The unit-specific weights multiply the kernel function. Estimation and planning use complete cases with positive weights after subsetting.}
 
 \item{masspoints}{option for \code{rdrobust()}: checks and controls for repeated observations in tue running variable.}
 
@@ -130,15 +130,18 @@ rdsampsi(
 \item{sampsi.h.r}{number of observations inside the window to the right of the cutoff}
 \item{sampsi.h.l}{number of observations inside the window to the left of the cutoff}
 \item{N.r}{Total sample size to the right of the cutoff}
+\item{Nh.l, Nh.r}{Left and right counts in the sampling window.}
 \item{N.l}{Total sample size to the left of the cutoff}
+\item{n.clusters}{Distinct cluster IDs in the eligible sample, when clustering is used.}
 \item{samph.r}{bandwidth to the right of the cutoff}
 \item{samph.l}{bandwidth to the left of the cutoff}
 \item{var.r}{Robust bias corrected variance to the right of the cutoff}
-\item{Var.l}{Robust bias corrected variance to the left of the cutoff}
+\item{var.l}{Robust bias corrected variance to the left of the cutoff}
 \item{sampsi.h.tot.cl}{implied total number of observations inside the window using conventional s.e.}
 \item{sampsi.h.r.cl}{number of observations inside the window to the right of the cutoff using conventional s.e.}
 \item{sampsi.h.l.cl}{number of observations inside the window to the left of the cutoff using conventional s.e.}
-\item{no.iter}{number of iterations until convergence of the Newton-Raphson algorithm}
+\item{sampsi.tot, sampsi.tot.cl}{Required total sample sizes for robust and conventional inference. Shared clusters count once per side.}
+\item{no.iter}{Number of iterations for the robust sample size.}
 \item{init.cond}{initial condition of the Newton-Raphson algorithm}
 }
 \description{

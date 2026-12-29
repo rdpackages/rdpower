@@ -58,9 +58,9 @@ rdpower(
 
 \item{samph}{sets the bandwidths at each side of the cutoff for power calculation. The first number is the bandwidth to the left of the cutoff and the second number is the bandwidth to the right.  Default values are the bandwidths used by \code{rdrobust}.}
 
-\item{bias}{set bias to the left and right of the cutoff. If not specified, the biases are estimated using \code{rdrobust}.}
+\item{bias}{left and right bias constants in that order, estimated by \code{rdrobust} by default. Keep both signs. Conventional inference subtracts the bandwidth-adjusted left contribution from the right contribution.}
 
-\item{variance}{sets the left and right variance constants for both methods. By default, \code{rdrobust} estimates separate robust bias-corrected and conventional variances.}
+\item{variance}{sets the left and right variance constants for both methods in the units of the target estimand. Only estimated variances are adjusted for derivative order and scaling. By default, \code{rdrobust} estimates separate robust bias-corrected and conventional variances.}
 
 \item{plot}{plots the power function using the conventional and robust bias corrected standard errors from \code{rdrobust}.}
 
@@ -88,7 +88,7 @@ rdpower(
 
 \item{vce}{option for \code{rdrobust()}: specifies the variance-covariance estimator. Current options are \code{nn}, \code{hc0}, \code{hc1}, \code{hc2}, \code{hc3}, and, with \code{cluster} specified, \code{cr1}, \code{cr2}, and \code{cr3}.}
 
-\item{cluster}{option for \code{rdrobust()}: indicates the cluster ID variable used for cluster-robust variance estimation.}
+\item{cluster}{cluster IDs for cluster-robust inference. Planning counts an ID once per side where observed. A shared ID contributes twice to planning totals.}
 
 \item{nnmatch}{option for \code{rdrobust()}: minimum number of neighbors for \code{vce=nn}. Default is \code{nnmatch=3}.}
 
@@ -102,7 +102,7 @@ rdpower(
 
 \item{level}{option for \code{rdrobust()}: sets the confidence level for confidence intervals.}
 
-\item{weights}{option for \code{rdrobust()}: is the variable used for optional weighting of the estimation procedure. The unit-specific weights multiply the kernel function.}
+\item{weights}{option for \code{rdrobust()}: is the variable used for optional weighting of the estimation procedure. The unit-specific weights multiply the kernel function. Estimation and planning use complete cases with positive weights after subsetting.}
 
 \item{masspoints}{option for \code{rdrobust()}: checks and controls for repeated observations in tue running variable.}
 
@@ -130,7 +130,9 @@ rdpower(
 \item{Vr.rb}{Robust bias corrected variance to the right of the cutoff}
 \item{Vl.rb}{Robust bias corrected variance to the left of the cutoff}
 \item{N.r}{Total sample size to the right of the cutoff}
+\item{Nh.l, Nh.r}{Left and right counts in the sampling window.}
 \item{N.l}{Total sample size to the left of the cutoff}
+\item{n.clusters}{Distinct cluster IDs in the eligible sample, when clustering is used.}
 \item{power.conv}{power against tau using conventional inference}
 \item{se.conv}{conventional standard error}
 }

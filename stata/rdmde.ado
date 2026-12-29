@@ -2,7 +2,7 @@
 * RDMDE: minimum detectable effect calculation for Regression Discontinuity Designs
 * Authors: Matias D. Cattaneo, Rocio Titiunik, Gonzalo Vazquez-Bare
 ********************************************************************************
-*!version 3.0.1 25-Dec-2026
+*!version 3.0.2 29-Dec-2026
 
 version 16.0
 
@@ -98,7 +98,7 @@ program define rdmde, rclass
 				exit 198
 			}
 			
-			if `nplus'<=0 | `n_hnew_l'<=0 | `nminus'<=0 | `n_hnew_r'<=0 {
+			if missing(`nplus', `nminus', `n_hnew_l', `n_hnew_r') | min(`nplus', `nminus', `n_hnew_l', `n_hnew_r') <= 0 {
 				di as error "sample sizes have to be >0"
 				exit 198
 			}
@@ -132,7 +132,7 @@ program define rdmde, rclass
 			exit 198
 		}
 		
-		if `ntilde_l'<=0 | `ntilde_r'<=0{
+		if missing(`ntilde_l', `ntilde_r') | `ntilde_l'<=0 | `ntilde_r'<=0{
 			di as error "sample sizes in sampsi have to be >0"
 			exit 198
 		}
@@ -189,7 +189,7 @@ program define rdmde, rclass
 			di as error "variance incorrectly specified"
 			exit 125
 		}
-		if `Vl_rb'<=0 | `Vr_rb'<=0{
+		if missing(`Vl_rb', `Vr_rb') | `Vl_rb'<=0 | `Vr_rb'<=0{
 			di as error "variances have to be >0"
 			exit 198
 		}
@@ -293,7 +293,72 @@ program define rdmde, rclass
 	****************************************************************************
 	** Bias and variance
 	
+	if "`anything'" == "" & !`nodata' {
+		di as error "specify an outcome and running variable or a complete design"
+		exit 102
+	}
+	if missing(`c', `scalepar', `p', `deriv') | `scalepar' == 0 | ///
+		`deriv' < 0 | `deriv' > `p' | `p' > 20 | `p' != int(`p') | `deriv' != int(`deriv') {
+		di as error "require a finite cutoff, nonzero scalepar and integer orders 0 <= deriv <= p <= 20"
+		exit 198
+	}
+	if "`samph'" != "" {
+		if missing(`hnew_l', `hnew_r') | min(`hnew_l', `hnew_r') <= 0 {
+			di as error "sampling bandwidths must be positive"
+			exit 198
+		}
+	}
+	if "`bias'" != "" {
+		if missing(`bias_l', `bias_r') {
+			di as error "bias must contain two nonmissing values"
+			exit 198
+		}
+	}
+	if "`init_cond'" != "" {
+		if missing(`init_cond') exit 198
+	}
+	if `nodata' {
+		if `n_hnew_l' > `nminus' | `n_hnew_r' > `nplus' {
+			di as error "in-window counts cannot exceed side totals"
+			exit 198
+		}
+		if `cluster_vce' {
+			di as error "cluster identifiers require data"
+			exit 198
+		}
+	}
+
 	if `nodata' == 0 {
+		* Use the same eligible observations for estimation and planning.
+		local fuzzyvar : word 1 of `fuzzy'
+		if "`weights'" != "" {
+			quietly count if `touse' & `weights' < 0
+			if r(N) {
+				di as error "weights must be nonnegative"
+				exit 198
+			}
+			quietly replace `touse' = 0 if `weights' == 0
+		}
+		markout `touse' `y' `x' `covs' `fuzzyvar' `weights'
+		if `cluster_vce' {
+			markout `touse' `clustvar', strok
+			quietly tabulate `clustvar' if `touse'
+			local n_clusters = r(r)
+			local counter "tabulate `clustvar'"
+			local result r(r)
+		}
+		else {
+			local counter count
+			local result r(N)
+		}
+		quietly `counter' if `touse' & `x' < `c'
+		local nminus = `result'
+		quietly `counter' if `touse' & `x' >= `c'
+		local nplus = `result'
+		if min(`nminus', `nplus') <= 0 {
+			di as error "need observations on both sides of the cutoff"
+			exit 2000
+		}
 
 		local fit = ("`bias'" == "" | "`variance'" == "" | "`samph'" == "")
         if `fit' {
@@ -314,25 +379,18 @@ program define rdmde, rclass
 			}
 
 			if "`variance'" == ""{			
-				mat VL_CL = e(V_cl_l)
-				mat VR_CL = e(V_cl_r)
-				mat VL_RB = e(V_rb_l)
-				mat VR_RB = e(V_rb_r)
-
-				if `cluster_vce' {
-					qui tab `clustvar' if `x'!=. & `y'!=. & `touse'
-					local N = r(r)
-				}
-				else {
-					qui count if `x'!=. & `y'!=. & `touse'
-					local N = r(N)
-				}
-
+				tempname VL_CL VR_CL VL_RB VR_RB
+				mat `VL_CL' = e(V_cl_l)
+				mat `VR_CL' = e(V_cl_r)
+				mat `VL_RB' = e(V_rb_l)
+				mat `VR_RB' = e(V_rb_r)
+				* RDROBUST stores covariance matrices on the coefficient scale.
+				local mult = (`nminus' + `nplus') * ((`scalepar') * exp(lnfactorial(`deriv')))^2
 				local pos = 1+`deriv'
-				local Vl_cl = `N'*(`hl'^(1+2*`deriv'))*VL_CL[`pos',`pos']
-				local Vr_cl = `N'*(`hr'^(1+2*`deriv'))*VR_CL[`pos',`pos']
-				local Vl_rb = `N'*(`hl'^(1+2*`deriv'))*VL_RB[`pos',`pos']
-				local Vr_rb = `N'*(`hr'^(1+2*`deriv'))*VR_RB[`pos',`pos']
+				local Vl_cl = `mult'*(`hl'^(1+2*`deriv'))*`VL_CL'[`pos',`pos']
+				local Vr_cl = `mult'*(`hr'^(1+2*`deriv'))*`VR_CL'[`pos',`pos']
+				local Vl_rb = `mult'*(`hl'^(1+2*`deriv'))*`VL_RB'[`pos',`pos']
+				local Vr_rb = `mult'*(`hr'^(1+2*`deriv'))*`VR_RB'[`pos',`pos']
 
 			}
 
@@ -346,41 +404,13 @@ program define rdmde, rclass
 		}
 
 
-		** Calculate sample sizes
-
-		if `cluster_vce' {
-
-			qui tab `clustvar' if `x'!=. & `y'!=. & `touse'
-			local N = r(r)
-
-			qui tab `clustvar' if `x'>=`c' & `x'!=. & `y'!=. & `touse'
-			local nplus = r(r)
-
-			qui tab `clustvar' if `x'<`c' & `x'!=. & `y'!=. & `touse'
-			local nminus = r(r)
-
-			qui tab `clustvar' if `x'>=`c'&`x'<=`c'+`hnew_r'  & `x'!=. & `y'!=. & `touse'
-			local n_hnew_r = r(r)
-
-			qui tab `clustvar' if `x'<`c'&`x'>=`c'-`hnew_l'  & `x'!=. & `y'!=. & `touse'
-			local n_hnew_l = r(r)	
-
-		}
-		else {
-			qui count if `x'!=. & `y'!=. `ifcond1' `in'
-			local N = r(N)
-
-			qui count if `x'>=`c' & `x'!=. & `y'!=. & `touse'
-			local nplus = r(N)
-
-			qui count if `x'<`c' & `x'!=. & `y'!=. & `touse'
-			local nminus = r(N)
-
-			qui count if `x'>=`c'&`x'<=`c'+`hnew_r'  & `x'!=. & `y'!=. & `touse'
-			local n_hnew_r = r(N)
-
-			qui count if `x'<`c'&`x'>=`c'-`hnew_l'  & `x'!=. & `y'!=. & `touse'
-			local n_hnew_l = r(N)	
+		quietly `counter' if `touse' & `x' < `c' & `x' >= `c' - `hnew_l'
+		local n_hnew_l = `result'
+		quietly `counter' if `touse' & `x' >= `c' & `x' <= `c' + `hnew_r'
+		local n_hnew_r = `result'
+		if min(`n_hnew_l', `n_hnew_r') <= 0 {
+			di as error "sampling window must contain observations on both sides"
+			exit 2000
 		}
 
 	}
@@ -411,20 +441,20 @@ program define rdmde, rclass
 	
 	** Bias adjustment 
 			
-	local bias = `bias_r'*`hnew_r'^(1+`p'-`deriv') + `bias_l'*`hnew_l'^(1+`p'-`deriv')
+	local bias = `bias_r'*`hnew_r'^(1+`p'-`deriv') - `bias_l'*`hnew_l'^(1+`p'-`deriv')
 	
 	****************************************************************************
 	** MDE calculation
 	
 	* Critical value
 
-	local z = invnormal(1-`alpha'/2)
+	local z = -invnormal(`alpha'/2)
 	
 	* Set initial value for Newton-Raphson
 	
 	if "`init_cond'" == ""{
 		qui sum `y' if `x'<`c' & `touse'
-		local tau0 = 0.2*r(sd)
+		local tau0 = cond(r(N) > 1, 0.2*r(sd), 0)
 	}
 	else {
 		local tau0 = `init_cond'
@@ -433,36 +463,59 @@ program define rdmde, rclass
 	* Find MDE
 	
 	di as text "Calculating MDE..."
-	mata: rdpower_powerNR_mde(`ntilde',`tau0',`stilde',`z',`beta')
-	local mde = mde_rdpower
-	local iter = iter_rdpower
-	
-	local count = 1
-	foreach r of numlist -0.125 -0.0625 0.0625 0.125{
-		local b_aux = `beta'*(1+`r')
-		local mde_`count' = .
-		if `b_aux'>`alpha' & `b_aux'<1{
-			mata: rdpower_powerNR_mde(`ntilde',`tau0',`stilde',`z',`b_aux')
-			local mde_`count' = mde_rdpower
+	* The shipped Mata library writes fixed scalar names. Restore the
+	* caller's scalars even if inversion fails.
+	local outputs m_rdpower mde_rdpower iter_rdpower powercheck_rdpower
+	foreach key of local outputs {
+		capture confirm scalar `key'
+		if !_rc {
+			tempname saved
+			scalar `saved' = scalar(`key')
+			local saved_`key' `saved'
 		}
-		local ++count
 	}
+	capture noisily {
+		mata: rdpower_powerNR_mde(`ntilde',`tau0',`stilde',`z',`beta')
+		local mde = scalar(mde_rdpower)
+		local iter = scalar(iter_rdpower)
 
-	if "`all'"!=""{
 		local count = 1
-		mata: rdpower_powerNR_mde(`ntilde',`tau0',`stilde_conv',`z',`beta')
-		* Convert the positive shift tau + bias back to the effect scale.
-		local mde_cl = max(0,mde_rdpower-`bias')
 		foreach r of numlist -0.125 -0.0625 0.0625 0.125{
 			local b_aux = `beta'*(1+`r')
-			local mde_cl_`count' = .
+			local mde_`count' = .
 			if `b_aux'>`alpha' & `b_aux'<1{
-				mata: rdpower_powerNR_mde(`ntilde',`tau0',`stilde_conv',`z',`b_aux')
-				local mde_cl_`count' = max(0,mde_rdpower-`bias')
+				mata: rdpower_powerNR_mde(`ntilde',`tau0',`stilde',`z',`b_aux')
+				local mde_`count' = scalar(mde_rdpower)
 			}
 			local ++count
 		}
+
+		if "`all'"!=""{
+			local count = 1
+			mata: rdpower_powerNR_mde(`ntilde',`tau0',`stilde_conv',`z',`beta')
+			* Convert the positive shift tau + bias back to the effect scale.
+			local mde_cl = max(0,scalar(mde_rdpower)-`bias')
+			foreach r of numlist -0.125 -0.0625 0.0625 0.125{
+				local b_aux = `beta'*(1+`r')
+				local mde_cl_`count' = .
+				if `b_aux'>`alpha' & `b_aux'<1{
+					mata: rdpower_powerNR_mde(`ntilde',`tau0',`stilde_conv',`z',`b_aux')
+					local mde_cl_`count' = max(0,scalar(mde_rdpower)-`bias')
+				}
+				local ++count
+			}
+		}
 	}
+	local rc = _rc
+	foreach key of local outputs {
+		if "`saved_`key''" != "" {
+			scalar `key' = scalar(`saved_`key'')
+		}
+		else {
+			capture scalar drop `key'
+		}
+	}
+	if `rc' exit `rc'
 	di as text "MDE obtained."
 	
 	****************************************************************************
@@ -472,10 +525,10 @@ program define rdmde, rclass
 	
 		* Left panel
 	
-		qui count if `x'>=`c' & `x'!=. & `y'!=. & `touse'
+		qui count if `x'>=`c' & `touse'
 		local nplus_disp = r(N)
 		
-		qui count if `x'<`c' & `x'!=. & `y'!=. & `touse'
+		qui count if `x'<`c' & `touse'
 		local nminus_disp = r(N)
 		
 		if "`hl'" == "" | "`hr'" == ""{
@@ -483,23 +536,23 @@ program define rdmde, rclass
 			local hr = `hnew_r'
 		}
 		
-		qui count if `x'>=`c'&`x'<=`c'+`hr'  & `x'!=. & `y'!=. & `touse'
+		qui count if `x'>=`c'&`x'<=`c'+`hr'  & `touse'
 		local n_h_r_disp = r(N)
 		
-		qui count if `x'<`c'&`x'>=`c'-`hl'  & `x'!=. & `y'!=. & `touse'
+		qui count if `x'<`c'&`x'>=`c'-`hl'  & `touse'
 		local n_h_l_disp = r(N)
 		
 		if `cluster_vce' {
-			qui tab `clustvar' if `x'>=`c' & `x'!=. & `y'!=. & `touse'
+			qui tab `clustvar' if `x'>=`c' & `touse'
 			local gplus = r(r)
 			
-			qui tab `clustvar' if `x'<`c' & `x'!=. & `y'!=. & `touse'
+			qui tab `clustvar' if `x'<`c' & `touse'
 			local gminus = r(r)
 			
-			qui tab `clustvar' if `x'>=`c'&`x'<=`c'+`hr' & `x'!=. & `y'!=. & `touse'
+			qui tab `clustvar' if `x'>=`c'&`x'<=`c'+`hr' & `touse'
 			local gplus_h_r = r(r)
 			
-			qui tab `clustvar' if `x'<`c'&`x'>=`c'-`hl' & `x'!=. & `y'!=. & `touse'
+			qui tab `clustvar' if `x'<`c'&`x'>=`c'-`hl' & `touse'
 			local gminus_h_l = r(r)
 		}
 	
@@ -510,7 +563,7 @@ program define rdmde, rclass
 		
 		* Right panel
 
-		qui count if `x'!=. & `y'!=. `ifcond1' `in'
+		qui count if `touse'
 		local N_disp = r(N)
 
 		if !`fit' {
@@ -601,6 +654,8 @@ program define rdmde, rclass
 		
 		if `cluster_vce' {
 			disp as text "Standard errors clustered by " as res "`clustvar'" as text "."
+			di as text "Distinct clusters in sample = " as result `n_clusters'
+			di as text "Planning totals count shared clusters once per side."
 		}
 	
 	****************************************************************************
@@ -610,14 +665,16 @@ program define rdmde, rclass
 	return scalar no_iter = `iter'
     if "`all'" != "" {
         return scalar mde_conv = `mde_cl'
-        return scalar se_conv = `stilde_conv'
+        return scalar scale_conv = `stilde_conv'
+		return scalar se_conv = `stilde_conv'/sqrt(`ntilde')
     }
 	return scalar bias_r = `bias_r'
 	return scalar bias_l = `bias_l'
 	return scalar Vr_rb = `Vr_rb'
 	return scalar Vl_rb = `Vl_rb'
 	return scalar beta = `beta'
-	return scalar se_rbc = `stilde'
+	return scalar scale_rbc = `stilde'
+	return scalar se_rbc = `stilde'/sqrt(`ntilde')
 	return scalar sampsi_r = `ntilde_r'
 	return scalar sampsi_l = `ntilde_l'
 	return scalar samph_r = `hnew_r'
@@ -627,6 +684,7 @@ program define rdmde, rclass
 	return scalar N_h_r = `n_hnew_r'
 	return scalar N_h_l = `n_hnew_l'
 	return scalar mde = `mde'
+	if `cluster_vce' return scalar n_clusters = `n_clusters'
 	return scalar alpha = `alpha'
 end
 

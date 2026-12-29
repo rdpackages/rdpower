@@ -1,16 +1,12 @@
 ###################################################################
 # rdpower: power calculations for RD designs
 # Illustration file
-# !version 3.0.1 25-Dec-2026
+# !version 3.0.2 29-Dec-2026
 # Authors: Matias D. Cattaneo, Rocio Titiunik, Gonzalo Vazquez-Bare
 ###################################################################
-## NOTE: if you are using rdrobust version 2020 or newer, the option
-## masspoints="off" and stdvars=TRUE may be needed in order to replicate the
-## results in the Stata journal article.
-## For example, line 39:
-##    aux = rdpower(data=Z,tau=5)
-## should be replaced by:
-##    aux = rdpower(data=Z,tau=5,masspoints="off",stdvars=TRUE)
+## For comparisons with the Stata Journal article, try masspoints="off" and stdvars=TRUE.
+## Conventional results can differ from the printed illustration because
+## the bias adjustment now subtracts the left contribution from the right.
 ###################################################################
 
 #################################################################
@@ -65,21 +61,21 @@ summary(aux,all=TRUE)
 
 rdr <- rdrobust(Y,R)
 
-samph <- rdr$bws[1]
+samph <- rdr$bws[1, ]
 
-sampsi.l <- rdr$N_h_l
-sampsi.r <- rdr$N_h_r
+sampsi.l <- rdr$N_h[1]
+sampsi.r <- rdr$N_h[2]
 
-bias.l <- rdr$bias[1]/(rdr$bws[1]^2)
-bias.r <- rdr$bias[2]/(rdr$bws[2]^2)
+bias.l <- rdr$bias[1]/(rdr$bws[1, 1]^2)
+bias.r <- rdr$bias[2]/(rdr$bws[1, 2]^2)
 
 VL <- rdr$V_rb_l
 VR <- rdr$V_rb_r
 
 N <- sum(rdr$N)
 
-Vl.rb <- N*rdr$bws[1]*VL[1,1]
-Vr.rb <- N*rdr$bws[1]*VR[1,1]
+Vl.rb <- N*rdr$bws[1, 1]*VL[1,1]
+Vr.rb <- N*rdr$bws[1, 2]*VR[1,1]
 
 aux <- rdpower(data=Z,tau=5,bias=c(bias.l,bias.r),variance=c(Vl.rb,Vr.rb),samph=samph,sampsi=c(sampsi.l,sampsi.r))
 
@@ -92,8 +88,8 @@ VR <- rdr$V_rb_r
 
 N = sum(rdr$N)
 
-Vl.rb = N*rdr$bws[1]*VL[1,1]*1.2
-Vr.rb = N*rdr$bws[1]*VR[1,1]*1.2
+Vl.rb = N*rdr$bws[1, 1]*VL[1,1]*1.2
+Vr.rb = N*rdr$bws[1, 2]*VR[1,1]*1.2
 
 aux <- rdpower(data=Z,tau=5,variance=c(Vl.rb,Vr.rb))
 
@@ -186,18 +182,18 @@ aux <- rdmde(data=Z,sampsi=c(350,320))
 
 rdr <- rdrobust(Y,R)
 
-bias.l <- rdr$bias[1]/(rdr$bws[1]^2)
-bias.r <- rdr$bias[2]/(rdr$bws[2]^2)
+bias.l <- rdr$bias[1]/(rdr$bws[1, 1]^2)
+bias.r <- rdr$bias[2]/(rdr$bws[1, 2]^2)
 
 VL <- rdr$V_rb_l
 VR <- rdr$V_rb_r
 
 N <- sum(rdr$N)
 
-Vl.rb <- N*rdr$bws[1]*VL[1,1]
+Vl.rb <- N*rdr$bws[1, 1]*VL[1,1]
 Vr.rb <- Vl.rb*1.1
 
-aux <- rdmde(nsamples=c(600,350,700,320),bias=c(bias.l,bias.r),var=c(Vl.rb,Vr.rb),samph=17,init.cond=4)
+aux <- rdmde(nsamples=c(600,350,700,320),bias=c(bias.l,bias.r),variance=c(Vl.rb,Vr.rb),samph=17,init.cond=4)
 
 # compare rdmde and rdpower
 

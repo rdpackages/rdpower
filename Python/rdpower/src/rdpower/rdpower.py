@@ -4,8 +4,10 @@
 import numpy as np
 from scipy.stats import norm
 import matplotlib.pyplot as plt
-from rdrobust import rdrobust
-from rdpower._utils import as_1d_array, as_y_r, current_vce, subset_sample, two_sided_power
+from rdpower._utils import (
+    as_1d_array, check_design, check_scalar, current_vce, estimation_sample,
+    fit_rd, side_counts, variance_constants, default_effect, graph_limits, two_sided_power,
+)
 
 def rdpower(data=None, cutoff=0, tau=None, alpha=0.05, nsamples=None, sampsi=None, samph=None, all=False,
             bias=None, variance=None, plot=False, graph_range=None, covs=None, covs_drop=True, deriv=0,
@@ -37,8 +39,8 @@ def rdpower(data=None, cutoff=0, tau=None, alpha=0.05, nsamples=None, sampsi=Non
     - sampsi: Sets the sample size at each side of the cutoff for power calculation. The first number is the sample size to the left of the cutoff, and the second number is the sample size to the right. Default values are the sample sizes inside the chosen bandwidth.
     - samph: Sets the bandwidths at each side of the cutoff for power calculation. The first number is the bandwidth to the left of the cutoff, and the second number is the bandwidth to the right. Default values are the bandwidths used by rdrobust.
     - all: Displays the power using the conventional variance estimator, in addition to the robust bias-corrected one.
-    - bias: Sets bias to the left and right of the cutoff. If not specified, the biases are estimated using rdrobust.
-    - variance: Sets variance to the left and right of the cutoff. Both methods use the supplied pair. Otherwise, rdrobust estimates separate robust bias-corrected and conventional variances.
+    - bias: Left and right bias constants, estimated by rdrobust by default. Keep both signs. Conventional inference subtracts the bandwidth-adjusted left contribution from the right contribution.
+    - variance: Sets variance to the left and right of the cutoff. Both methods use the supplied constants in the units of the target estimand. Otherwise, rdrobust estimates separate robust bias-corrected and conventional variances.
     - plot: Plots the power function using the conventional and robust bias-corrected standard errors from rdrobust.
     - graph.range: Range of the plot.
     - covs: Option for rdrobust: specifies additional covariates to be used for estimation and inference.
@@ -59,7 +61,7 @@ def rdpower(data=None, cutoff=0, tau=None, alpha=0.05, nsamples=None, sampsi=Non
     - sharpbw: Option for rdrobust: uses sharp RD bandwidth selection for fuzzy RD estimation.
     - fuzzy: Option for rdrobust: specifies the treatment status variable used to implement fuzzy RD estimation.
     - level: Option for rdrobust: sets the confidence level for confidence intervals.
-    - weights: Option for rdrobust: is the variable used for optional weighting of the estimation procedure. The unit-specific weights multiply the kernel function.
+    - weights: Option for rdrobust: is the variable used for optional weighting of the estimation procedure. Estimation and planning use complete cases with positive weights after subsetting.
     - masspoints: Option for rdrobust: checks and controls for repeated observations in the running variable.
     - bwcheck: Option for rdrobust: if a positive integer is provided, the preliminary bandwidth used in the calculations is enlarged so that at least bwcheck unique observations are used.
     - bwrestrict: Option for rdrobust: if True, computed bandwidths are restricted to lie within the range of x. Default is bwrestrict=True.
@@ -81,6 +83,7 @@ def rdpower(data=None, cutoff=0, tau=None, alpha=0.05, nsamples=None, sampsi=Non
     - Vl_rb: Robust bias-corrected variance to the left of the cutoff.
     - N_r: Total sample size to the right of the cutoff.
     - N_l: Total sample size to the left of the cutoff.
+    - n_clusters: Distinct IDs in the eligible sample when clustering is used. Planning counts shared IDs once per side.
     - power_conv: Power against tau using conventional inference.
     - se_conv: Conventional standard error.
 
@@ -103,26 +106,21 @@ def rdpower(data=None, cutoff=0, tau=None, alpha=0.05, nsamples=None, sampsi=Non
     # Options, default values, and error checking
     #################################################################
 
-    if data is not None:
-        Y, R = as_y_r(data)
-        Y_rd, R_rd, cluster_rd = Y, R, cluster
-        Y, R, cluster = subset_sample(Y, R, cluster, subset)
+    counts = check_design(alpha, cutoff, p, deriv, scalepar, samph, data, nsamples, cluster)
+    p, deriv = int(p), int(deriv)
+    if tau is not None:
+        check_scalar("tau", tau)
+    if data is None:
+        if bias is None or variance is None or samph is None or sampsi is None or tau is None:
+            raise ValueError("incomplete design for calculation without data")
+        nminus, n_hnew_l, nplus, n_hnew_r = counts
+    else:
+        Y, R, cluster, covs, fuzzy, weights = estimation_sample(
+            data, cutoff, subset, cluster, covs, fuzzy, weights)
+        nminus, nplus = side_counts(R, cutoff, cluster)
+        if cluster is not None:
+            n_clusters = len(set(cluster))
 
-    if nsamples is not None:
-        if data is not None:
-            print('nsamples ignored when data is specified')
-        else:
-            if bias is None or variance is None or samph is None or sampsi is None or tau is None:
-                raise ValueError('Not enough information to calculate power without data')
-            if len(nsamples) != 4:
-                raise ValueError('Incorrect number of arguments in nsamples')
-            else:
-                if any(n % 1 != 0 for n in nsamples):
-                    raise ValueError('Sample sizes in nsamples have to be integers')
-                if any(n <= 0 for n in nsamples):
-                    raise ValueError('Sample sizes in nsamples have to be >0')
-                nminus, n_hnew_l, nplus, n_hnew_r = nsamples
-    
     if sampsi is not None:
         sampsi = as_1d_array(sampsi)
         if np.any(sampsi % 1 != 0):
@@ -179,9 +177,9 @@ def rdpower(data=None, cutoff=0, tau=None, alpha=0.05, nsamples=None, sampsi=Non
     if data is not None:
         fit = bias is None or variance is None or samph is None
         if fit:
-            aux = rdrobust(Y_rd, R_rd, c=cutoff, all=True, covs=covs, covs_drop=covs_drop, deriv=deriv, p=p, q=q, h=h, b=b, rho=rho, cluster=cluster_rd,
+            aux = fit_rd(Y, R, c=cutoff, all=True, covs=covs, covs_drop=covs_drop, deriv=deriv, p=p, q=q, h=h, b=b, rho=rho, cluster=cluster,
                             kernel=kernel, bwselect=bwselect, vce=vce, nnmatch=nnmatch, scalepar=scalepar, scaleregul=scaleregul,
-                            sharpbw=sharpbw, fuzzy=fuzzy, level=level, weights=weights, subset=subset, masspoints=masspoints,
+                            sharpbw=sharpbw, fuzzy=fuzzy, level=level, weights=weights, masspoints=masspoints,
                             bwcheck=bwcheck, bwrestrict=bwrestrict, stdvars=stdvars)
             
             h_aux = aux.bws.values
@@ -194,49 +192,19 @@ def rdpower(data=None, cutoff=0, tau=None, alpha=0.05, nsamples=None, sampsi=Non
                 bias_r = bias[1] / (h_r ** (1 + p - deriv))
             
             if variance is None:
-                VL_CL = aux.V_cl_l
-                VR_CL = aux.V_cl_r
-                VL_RB = aux.V_rb_l
-                VR_RB = aux.V_rb_r
-                
-                if cluster is not None:
-                    N = np.unique(cluster[~np.isnan(Y) & ~np.isnan(R)]).shape[0]
-                else:
-                    N = np.sum(~np.isnan(Y) & ~np.isnan(R))
-                
-                pos = deriv
-                Vl_cl = N * (h_l ** (1 + 2 * deriv)) * VL_CL[pos, pos]
-                Vr_cl = N * (h_r ** (1 + 2 * deriv)) * VR_CL[pos, pos]
-                Vl_rb = N * (h_l ** (1 + 2 * deriv)) * VL_RB[pos, pos]
-                Vr_rb = N * (h_r ** (1 + 2 * deriv)) * VR_RB[pos, pos]
-        
-        # Set default new bandwidth
+                Vl_rb, Vr_rb, Vl_cl, Vr_cl = variance_constants(
+                    aux, nminus + nplus, h_l, h_r, deriv, scalepar)
+
         if samph is None:
             hnew_l = h_l
             hnew_r = h_r
-        
-        # Set default value of tau
+        n_hnew_l, n_hnew_r = side_counts(R, cutoff, cluster, hnew_l, hnew_r)
+        if min(n_hnew_l, n_hnew_r) == 0:
+            raise ValueError("sampling window must contain observations on both sides")
         if tau is None:
-            sd0 = np.nanstd(Y[(R >= cutoff - hnew_l) & (R < cutoff)],ddof =0)
-            tau = 0.5 * sd0
-        
-        # Calculate sample sizes
-        if cluster is not None:
-            N = np.unique(cluster[~np.isnan(Y) & ~np.isnan(R)]).shape[0]
-            nplus = np.unique(cluster[(R >= cutoff) & (~np.isnan(Y)) & (~np.isnan(R))]).shape[0]
-            nminus = np.unique(cluster[(R < cutoff) & (~np.isnan(Y)) & (~np.isnan(R))]).shape[0]
-            n_hnew_r = np.unique(cluster[(R >= cutoff) & (R <= cutoff + hnew_r) & (~np.isnan(Y)) & (~np.isnan(R))]).shape[0]
-            n_hnew_l = np.unique(cluster[(R < cutoff) & (R >= cutoff - hnew_l) & (~np.isnan(Y)) & (~np.isnan(R))]).shape[0]
-        else:
-            N = np.sum(~np.isnan(Y) & ~np.isnan(R))
-            nplus = np.sum((R >= cutoff) & (~np.isnan(Y)) & (~np.isnan(R)))
-            nminus = np.sum((R < cutoff) & (~np.isnan(Y)) & (~np.isnan(R)))
-            n_hnew_r = np.sum((R >= cutoff) & (R <= cutoff + hnew_r) & (~np.isnan(Y)) & (~np.isnan(R)))
-            n_hnew_l = np.sum((R < cutoff) & (R >= cutoff - hnew_l) & (~np.isnan(Y)) & (~np.isnan(R)))
-        
-        if sampsi is None:
-            ntilde_l = n_hnew_l
-            ntilde_r = n_hnew_r
+            tau = default_effect(Y, R, cutoff, hnew_l)
+    if sampsi is None:
+        ntilde_l, ntilde_r = n_hnew_l, n_hnew_r
 
     ntilde = nplus * (ntilde_r / n_hnew_r) + nminus * (ntilde_l / n_hnew_l)
 
@@ -251,10 +219,10 @@ def rdpower(data=None, cutoff=0, tau=None, alpha=0.05, nsamples=None, sampsi=Non
         V_conv = V_rbc
         se_conv = se_rbc
 
-    bias = bias_r * (hnew_r ** (1 + p - deriv)) + bias_l * (hnew_l ** (1 + p - deriv))
+    bias = bias_r * (hnew_r ** (1 + p - deriv)) - bias_l * (hnew_l ** (1 + p - deriv))
 
     # Power calculation
-    z = norm.ppf(1 - alpha / 2)
+    z = norm.isf(alpha / 2)
     power_rbc = two_sided_power(tau, se_rbc, z)
     power_conv = two_sided_power(tau + bias, se_conv, z)
     tau_grid = tau * np.array([0, 0.2, 0.5, 0.8])
@@ -269,28 +237,15 @@ def rdpower(data=None, cutoff=0, tau=None, alpha=0.05, nsamples=None, sampsi=Non
 
         # Left panel
 
-        nplus_disp = sum((R >= cutoff) & (~np.isnan(Y)) & (~np.isnan(R)))
-        nminus_disp = sum((R < cutoff) & (~np.isnan(Y)) & (~np.isnan(R)))
-
-        if h is None or not fit:
-            hl = hnew_l
-            hr = hnew_r
-        else:
-            hl = h_l
-            hr = h_r
-
-        nhr_disp = sum((R >= cutoff) & (R <= cutoff + hr) & (~np.isnan(Y)) & (~np.isnan(R)))
-        nhl_disp = sum((R < cutoff) & (R >= cutoff - hl) & (~np.isnan(Y)) & (~np.isnan(R)))
-
+        nminus_disp, nplus_disp = side_counts(R, cutoff, None)
+        hl, hr = (h_l, h_r) if fit else (hnew_l, hnew_r)
+        nhl_disp, nhr_disp = side_counts(R, cutoff, None, hl, hr)
         if cluster is not None:
-            gplus = len(set(cluster[(R >= cutoff) & (~np.isnan(Y)) & (~np.isnan(R))]))
-            gminus = len(set(cluster[(R < cutoff) & (~np.isnan(Y)) & (~np.isnan(R))]))
-            gplus_h_r = len(set(cluster[(R >= cutoff) & (R <= cutoff + hr) & (~np.isnan(Y)) & (~np.isnan(R))]))
-            gminus_h_l = len(set(cluster[(R < cutoff) & (R >= cutoff - hl) & (~np.isnan(Y)) & (~np.isnan(R))]))
+            gminus, gplus = nminus, nplus
+            gminus_h_l, gplus_h_r = side_counts(R, cutoff, cluster, hl, hr)
 
         # Right panel
-
-        N_disp = sum((~np.isnan(Y)) & (~np.isnan(R)))
+        N_disp = len(Y)
 
         if not fit:
             bwselect = None
@@ -338,7 +293,7 @@ def rdpower(data=None, cutoff=0, tau=None, alpha=0.05, nsamples=None, sampsi=Non
     print(f"HA:       tau  =  {round(tau, 3)}")
 
     if all == True:
-        print(f"Size dist.     =  {round(power_conv_list[0] - alpha, 3)}")
+        print(f"Size dist.     =  {round(max(0.0, power_conv_list[0] - alpha), 3)}")
 
     print('\n')
 
@@ -351,6 +306,7 @@ def rdpower(data=None, cutoff=0, tau=None, alpha=0.05, nsamples=None, sampsi=Non
 
     text_aux = "New sample"
     if cluster is not None:
+        print(f"Distinct clusters = {n_clusters} (shared IDs count once per side for planning)")
         print(f"{'Number of clusters':20}{gminus:16}{gplus:16}")
         print(f"{'Eff. # of clusters':20}{gminus_h_l:16}{gplus_h_r:16}")
         text_aux = "New cluster sample"
@@ -376,16 +332,12 @@ def rdpower(data=None, cutoff=0, tau=None, alpha=0.05, nsamples=None, sampsi=Non
     #################################################################
 
     if plot:
-        if graph_range is None:
-            left = round(-1.5 * tau)
-            right = round(1.5 * tau)
-        else:
-            left = graph_range[0]
-            right = graph_range[1]
+        extent = 1.5 * abs(tau) if tau else 3 * se_rbc
+        left, right = graph_limits(graph_range, -extent, extent)
 
         x_grid = np.linspace(left, right, num=100)
 
-        plt.plot(x_grid, two_sided_power(x_grid, se_rbc, z))
+        plt.plot(x_grid, two_sided_power(x_grid, se_rbc, z), label="robust bc")
         plt.xlabel('tau')
         plt.ylabel('power')
         plt.xlim(left, right)
@@ -393,8 +345,8 @@ def rdpower(data=None, cutoff=0, tau=None, alpha=0.05, nsamples=None, sampsi=Non
         plt.axvline(0, linestyle='dashed', color='gray')
         plt.axhline(alpha, linestyle='dashed', color='gray')
         if all:
-            plt.plot(x_grid, two_sided_power(x_grid + bias, se_conv, z), linestyle='dashed')
-            plt.legend(['robust bc', 'conventional'], loc='lower left')
+            plt.plot(x_grid, two_sided_power(x_grid + bias, se_conv, z), linestyle='dashed', label='conventional')
+            plt.legend(loc='lower left')
 
         plt.show()
 
@@ -428,4 +380,6 @@ def rdpower(data=None, cutoff=0, tau=None, alpha=0.05, nsamples=None, sampsi=Non
             'se_conv': se_conv
         })
 
+    if cluster is not None:
+        output["n_clusters"] = n_clusters
     return output

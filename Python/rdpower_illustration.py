@@ -3,13 +3,9 @@
 # Illustration file
 # Authors: Matias D. Cattaneo, Rocio Titiunik, Gonzalo Vazquez-Bare
 ###################################################################
-## NOTE: if you are using rdrobust version 2020 or newer, the option
-## masspoints="off" and stdvars=True may be needed in order to replicate the
-## results in the Stata journal article.
-## For example, line 39:
-##    aux = rdpower(data=Z,tau=5)
-## should be replaced by:
-##    aux = rdpower(data=Z,tau=5,masspoints="off",stdvars=True)
+## For comparisons with the Stata Journal article, try masspoints="off" and stdvars=True.
+## Conventional results can differ from the printed illustration because
+## the bias adjustment now subtracts the left contribution from the right.
 ###################################################################
 
 #################################################################
