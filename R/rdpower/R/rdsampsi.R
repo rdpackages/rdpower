@@ -267,7 +267,7 @@ rdsampsi <- function(data = NULL,
 
   # Bias adjustment
 
-  bias <- bias.r*hnew.r^(1+p-deriv) + bias.l*hnew.l^(1+p-deriv)
+  bias <- bias.r*hnew.r^(1+p-deriv) - bias.l*hnew.l^(1+p-deriv)
 
   # Variance adjustment
 

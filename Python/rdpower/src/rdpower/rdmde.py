@@ -327,7 +327,7 @@ def rdmde(data=None,
 
     ## Bias adjustment
 
-    bias = bias_r * hnew_r ** (1 + p - deriv) + bias_l * hnew_l ** (1 + p - deriv)
+    bias = bias_r * hnew_r ** (1 + p - deriv) - bias_l * hnew_l ** (1 + p - deriv)
 
     #################################################################
     # MDE calculation

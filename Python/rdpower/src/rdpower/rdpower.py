@@ -251,7 +251,7 @@ def rdpower(data=None, cutoff=0, tau=None, alpha=0.05, nsamples=None, sampsi=Non
         V_conv = V_rbc
         se_conv = se_rbc
 
-    bias = bias_r * (hnew_r ** (1 + p - deriv)) + bias_l * (hnew_l ** (1 + p - deriv))
+    bias = bias_r * (hnew_r ** (1 + p - deriv)) - bias_l * (hnew_l ** (1 + p - deriv))
 
     # Power calculation
     z = norm.ppf(1 - alpha / 2)

@@ -411,7 +411,7 @@ program define rdmde, rclass
 	
 	** Bias adjustment 
 			
-	local bias = `bias_r'*`hnew_r'^(1+`p'-`deriv') + `bias_l'*`hnew_l'^(1+`p'-`deriv')
+	local bias = `bias_r'*`hnew_r'^(1+`p'-`deriv') - `bias_l'*`hnew_l'^(1+`p'-`deriv')
 	
 	****************************************************************************
 	** MDE calculation

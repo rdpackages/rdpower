@@ -248,7 +248,7 @@ def rdsampsi(data=None,
             vr_cl = vr
 
     # Bias adjustment
-    bias = bias_r * hnew_r ** (1 + p - deriv) + bias_l * hnew_l ** (1 + p - deriv)
+    bias = bias_r * hnew_r ** (1 + p - deriv) - bias_l * hnew_l ** (1 + p - deriv)
 
     # Variance adjustment
     V_rbc = vl / (hnew_l ** (1 + 2 * deriv)) + vr / (hnew_r ** (1 + 2 * deriv))
